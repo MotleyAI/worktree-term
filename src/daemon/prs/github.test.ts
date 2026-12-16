@@ -36,8 +36,11 @@ describe('parseOrigin', () => {
 });
 
 describe('buildQuery', () => {
+  const ACME = { owner: 'acme', name: 'app' };
+  const onOrigin = (branches: readonly string[]) => branches.map((branch) => ({ repository: ACME, branch }));
+
   it('asks for one alias set per distinct branch, with the repository in variables', () => {
-    const { query, variables } = buildQuery('acme', 'app', ['feature/x', 'fix/y', 'feature/x']);
+    const { query, variables } = buildQuery(ACME, onOrigin(['feature/x', 'fix/y', 'feature/x']));
     expect(variables).toEqual({
       owner: 'acme',
       name: 'app',
@@ -56,10 +59,11 @@ describe('buildQuery', () => {
     expect(query).not.toContain('r2:');
     expect(query).toContain('parent {');
     expect(query).toContain('headRepository');
+    expect(query).not.toMatch(/\bf\d+: repository\(/);
   });
 
   it("asks for each pull request's repository and the parent's name", () => {
-    const { query } = buildQuery('acme', 'app', ['main']);
+    const { query } = buildQuery(ACME, onOrigin(['main']));
     expect(query.slice(query.indexOf('fragment P on PullRequest'))).toMatch(/\srepository \{ nameWithOwner \}/);
     expect(query).toMatch(/parent \{\s*nameWithOwner\s/);
   });
@@ -151,16 +155,185 @@ const answer =
     return exit(0, JSON.stringify({ data: { repository } }));
   };
 
+/** A lookup alias with the branch it asks for and whether it asks for open pull requests only. */
+type Lookup = readonly [alias: string, branch: string, openOnly: boolean];
+
+/** One `repository(owner: $o, name: $n) { ... }` block of a query. */
+interface QueriedBlock {
+  alias: string | null;
+  /** `owner/name` as the block's variables give it. */
+  repository: string;
+  named: boolean;
+  refs: Lookup[];
+  heads: Lookup[];
+  /** The head-name lookups of its `parent { ... }`, or null without one. */
+  parent: Lookup[] | null;
+}
+
+const closingBrace = (text: string, open: number): number => {
+  let depth = 0;
+  for (let at = open; at < text.length; at++) {
+    if (text[at] === '{') depth++;
+    if (text[at] === '}' && --depth === 0) return at;
+  }
+  throw new Error('unbalanced braces');
+};
+
+/** `text` without the contents of its nested braces. */
+const shallow = (text: string): string => {
+  let depth = 0;
+  let out = '';
+  for (const char of text) {
+    if (char === '}') depth--;
+    if (depth === 0) out += char;
+    if (char === '{') depth++;
+  }
+  return out;
+};
+
+const variableOf = (body: GraphqlBody, name: string): string => {
+  const value = body.variables[name];
+  if (value === undefined) throw new Error(`undeclared variable $${name}`);
+  return value;
+};
+
+const lookups = (body: GraphqlBody, text: string): { refs: Lookup[]; heads: Lookup[]; named: boolean } => {
+  const flat = shallow(text);
+  const refs = [...flat.matchAll(/(\w+): ref\(qualifiedName: \$(\w+)\)/g)].map(([, alias = '', name = '']): Lookup => {
+    const ref = variableOf(body, name);
+    expect(ref.startsWith('refs/heads/')).toBe(true);
+    return [alias, ref.slice('refs/heads/'.length), false];
+  });
+  const heads = [...flat.matchAll(/(\w+): pullRequests\(headRefName: \$(\w+), first: 5, states: \[([A-Z, ]+)\]/g)].map(
+    ([, alias = '', name = '', states]): Lookup => [alias, variableOf(body, name), states === 'OPEN'],
+  );
+  return { refs, heads, named: /\bnameWithOwner\b/.test(flat) };
+};
+
+/** The repository blocks a GraphQL body asks for. */
+const parseQuery = (body: GraphqlBody): QueriedBlock[] => {
+  const operation = body.query.slice(0, body.query.indexOf('\nfragment '));
+  return [...operation.matchAll(/(?:(\w+): )?repository\(owner: \$(\w+), name: \$(\w+)\) \{/g)].map((match) => {
+    const [header, alias, owner = '', name = ''] = match;
+    const open = match.index + header.length - 1;
+    const text = operation.slice(open + 1, closingBrace(operation, open));
+    const parentAt = text.search(/\bparent \{/);
+    const parentOpen = parentAt < 0 ? -1 : text.indexOf('{', parentAt);
+    const parentEnd = parentOpen < 0 ? -1 : closingBrace(text, parentOpen);
+    const own = parentAt < 0 ? text : text.slice(0, parentAt) + text.slice(parentEnd + 1);
+    return {
+      alias: alias ?? null,
+      repository: `${variableOf(body, owner)}/${variableOf(body, name)}`,
+      ...lookups(body, own),
+      parent: parentAt < 0 ? null : lookups(body, text.slice(parentOpen + 1, parentEnd)).heads,
+    };
+  });
+};
+
+/** A pull request on the forge with the branch name of its head. */
+interface ForgePr {
+  node: PrNode;
+  head: string;
+}
+
+/** What GitHub knows, by repository; repositories compare ignoring case. */
+interface Forge {
+  prs?: readonly ForgePr[];
+  /** `owner/name:branch` heads deleted on GitHub. */
+  deleted?: readonly string[];
+  /** Repositories GitHub does not resolve for the user. */
+  unresolved?: readonly string[];
+  /** The `nameWithOwner` GitHub returns for a repository asked by another name. */
+  renamed?: Readonly<Record<string, string>>;
+  /** Origin's parent; `upstream/app` by default. */
+  parent?: string | null;
+  /** Replaces the GraphQL errors, given each asked repository's alias (`repository` for origin's). */
+  errors?: (aliasOf: (repository: string) => string) => unknown[];
+}
+
+/** A pull request headed by `branch` of `head`, into origin unless `fields` says otherwise. */
+const headed = (number: number, head: string, branch: string, fields: Partial<PrNode> = {}): ForgePr => ({
+  node: pr(number, { headRepository: { nameWithOwner: head }, ...fields }),
+  head: branch,
+});
+
+const notFound = (alias: string, repository: string): Record<string, unknown> => ({
+  type: 'NOT_FOUND',
+  path: [alias],
+  locations: [{ line: 1, column: 1 }],
+  message: `Could not resolve to a Repository with the name '${repository}'.`,
+});
+
+/** A gh reply answering every block a query asks for from `world`, as GitHub does: exit 1 with the body when there are errors. */
+const forge =
+  (world: Forge = {}) =>
+  (body: GraphqlBody): RunOutcome => {
+    const same = (a: string | undefined, b: string): boolean => a?.toLowerCase() === b.toLowerCase();
+    const real = (repository: string): string =>
+      Object.entries(world.renamed ?? {}).find(([asked]) => same(asked, repository))?.[1] ?? repository;
+    const prs = world.prs ?? [];
+    const answerOf = (lookup: Lookup, into: string): { nodes: PrNode[] } =>
+      page(
+        prs.filter((p) => p.head === lookup[1] && same(p.node.repository?.nameWithOwner, into)).map((p) => p.node),
+        lookup[2],
+      );
+    const blocks = parseQuery(body);
+    const data: Record<string, unknown> = {};
+    const errors: unknown[] = [];
+    for (const block of blocks) {
+      const key = block.alias ?? 'repository';
+      if (world.unresolved?.some((u) => same(u, block.repository)) === true) {
+        data[key] = null;
+        errors.push(notFound(key, block.repository));
+        continue;
+      }
+      const repository = real(block.repository);
+      const value: Record<string, unknown> = block.named ? { nameWithOwner: repository } : {};
+      for (const [alias, branch] of block.refs) {
+        const ofRef = prs.filter((p) => p.head === branch && same(p.node.headRepository?.nameWithOwner, repository)).map((p) => p.node);
+        const gone = world.deleted?.some((d) => same(d, `${repository}:${branch}`)) === true;
+        value[alias] = gone ? null : { all: page(ofRef, false), open: page(ofRef, true) };
+      }
+      for (const lookup of block.heads) value[lookup[0]] = answerOf(lookup, repository);
+      if (block.parent !== null) {
+        const parent = world.parent === undefined ? 'upstream/app' : world.parent;
+        value['parent'] =
+          parent === null ? null : Object.fromEntries([['nameWithOwner', parent], ...block.parent.map((l) => [l[0], answerOf(l, parent)])]);
+      }
+      data[key] = value;
+    }
+    const aliasOf = (repository: string): string => {
+      const block = blocks.find((b) => same(b.repository, repository));
+      if (block === undefined) throw new Error(`${repository} not asked`);
+      return block.alias ?? 'repository';
+    };
+    const reported = world.errors === undefined ? errors : world.errors(aliasOf);
+    return reported.length === 0
+      ? exit(0, JSON.stringify({ data }))
+      : exit(1, JSON.stringify({ data, errors: reported }), 'gh: Could not resolve to a Repository\n');
+  };
+
+/** Each asked repository, lowercased, with the branches its ref lookups ask for. */
+const refsOf = (body: GraphqlBody): Record<string, string[]> =>
+  Object.fromEntries(parseQuery(body).map((b) => [b.repository.toLowerCase(), b.refs.map(([, branch]) => branch).sort()]));
+
+const refsAsked = (call: Call | undefined): Record<string, string[]> => refsOf(bodyOf(call?.options.input));
+
 let root: string;
 let repo: string;
 let calls: Call[];
 let ghReply: Reply;
-let sshReply: RunOutcome;
+/** The outcome of `ssh -G`, for every host or by host. */
+let sshReply: RunOutcome | ((host: string) => RunOutcome);
 /** Overrides a git run's outcome; undefined runs the real git. */
 let gitReply: (args: readonly string[]) => RunOutcome | undefined;
 
 const isForEachRef = (args: readonly string[]): boolean => args.includes('for-each-ref');
 const isConfigRead = (args: readonly string[]): boolean => args[0] === 'config' && args.includes('--get-regexp');
+const isGetUrl =
+  (remote: string) =>
+  (args: readonly string[]): boolean =>
+    args.join(' ') === `remote get-url ${remote}`;
 
 const run: Runner = (command, args, options) => {
   calls.push({ command, args, options });
@@ -171,7 +344,7 @@ const run: Runner = (command, args, options) => {
     if (typeof reply !== 'function') return Promise.resolve(reply);
     return Promise.resolve(reply(bodyOf(options.input)));
   }
-  if (command === 'ssh') return Promise.resolve(sshReply);
+  if (command === 'ssh') return Promise.resolve(typeof sshReply === 'function' ? sshReply(args.at(-1) ?? '') : sshReply);
   return runBounded(command, args, options);
 };
 
@@ -293,7 +466,7 @@ describe('githubFetcher: the request', () => {
     expect(askedBranches(ghCalls()[0])).toEqual(['feature/x']);
   });
 
-  it('asks for no branch that tracks another remote, and for its own name of one tracking several branches', async () => {
+  it('asks for no branch whose remote is not configured, and for its own name of one tracking several branches', async () => {
     git(repo, 'config', 'push.default', 'upstream');
     git(repo, 'branch', 'up');
     git(repo, 'branch', 'multi');
@@ -321,12 +494,6 @@ describe('githubFetcher: the branch on origin', () => {
   const trackOriginMain = (branch: string): void => {
     git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
     git(repo, 'branch', '--track', branch, 'origin/main');
-  };
-
-  /** Creates `branch` with `branch.<branch>.*` set from `config`. */
-  const branchWith = (branch: string, config: Readonly<Record<string, string>>): void => {
-    git(repo, 'branch', branch);
-    for (const [key, value] of Object.entries(config)) git(repo, 'config', `branch.${branch}.${key}`, value);
   };
 
   const addUpstreamRemote = (): void => {
@@ -394,14 +561,20 @@ describe('githubFetcher: the branch on origin', () => {
     },
   );
 
-  it.each(['simple', 'nothing'])('asks for no branch whose pushRemote is another remote, with push.default %s', async (pushDefault) => {
-    addUpstreamRemote();
-    git(repo, 'config', 'push.default', pushDefault);
-    branchWith('feature/x', { remote: 'origin', merge: 'refs/heads/feature/x', pushRemote: 'upstream' });
-    ghReply = answer({ 'feature/x': { ref: [pr(12)] }, main: { ref: [pr(1)] } });
-    expect(await fetchOnce([worktree('main', repo), worktree('feature/x')])).toEqual({ ok: true, prs: [status('main', 1)] });
-    expect(askedBranches(ghCalls()[0])).toEqual(['main']);
-  });
+  it.each(['simple', 'nothing'])(
+    "looks a branch whose pushRemote is another remote up on that remote's repository, with push.default %s",
+    async (pushDefault) => {
+      addUpstreamRemote();
+      git(repo, 'config', 'push.default', pushDefault);
+      branchWith('feature/x', { remote: 'origin', merge: 'refs/heads/feature/x', pushRemote: 'upstream' });
+      ghReply = forge({
+        prs: [headed(12, 'acme/app', 'feature/x'), headed(9, 'upstream/app', 'feature/x'), headed(1, 'acme/app', 'main')],
+      });
+      const outcome = await fetchOnce([worktree('main', repo), worktree('feature/x')]);
+      expect(outcome.ok ? sorted(outcome.prs) : outcome).toEqual([status('feature/x', 9), status('main', 1)]);
+      expect(refsAsked(ghCalls()[0])).toEqual({ 'acme/app': ['main'], 'upstream/app': ['feature/x'] });
+    },
+  );
 
   it('lets branch.<b>.pushRemote origin win over remote.pushDefault', async () => {
     addUpstreamRemote();
@@ -420,21 +593,23 @@ describe('githubFetcher: the branch on origin', () => {
     expect(askedBranches(ghCalls()[0])).toEqual(['feature/x']);
   });
 
-  it('asks for no branch when remote.pushDefault is another remote', async () => {
+  it('looks a branch up on the repository of remote.pushDefault when it is another remote', async () => {
     addUpstreamRemote();
     git(repo, 'config', 'remote.pushDefault', 'upstream');
     branchWith('feature/x', { remote: 'origin', merge: 'refs/heads/feature/x' });
-    ghReply = answer({ 'feature/x': { ref: [pr(12)] } });
-    expect(await fetchOnce([worktree('feature/x')])).toEqual({ ok: true, prs: [] });
-    expect(ghCalls()).toHaveLength(0);
+    ghReply = forge({ prs: [headed(12, 'acme/app', 'feature/x'), headed(9, 'upstream/app', 'feature/x')] });
+    expect(await fetchOnce([worktree('feature/x')])).toEqual({ ok: true, prs: [status('feature/x', 9)] });
+    expect(ghCalls()).toHaveLength(1);
+    expect(refsAsked(ghCalls()[0])).toEqual({ 'acme/app': [], 'upstream/app': ['feature/x'] });
   });
 
-  it('asks for no branch tracking upstream/feature/x without a push remote', async () => {
+  it("looks a branch tracking upstream/feature/x without a push remote up on upstream's repository", async () => {
     addUpstreamRemote();
     branchWith('feature/x', { remote: 'upstream', merge: 'refs/heads/feature/x' });
-    ghReply = answer({ 'feature/x': { ref: [pr(12)] }, main: { ref: [pr(1)] } });
-    expect(await fetchOnce([worktree('main', repo), worktree('feature/x')])).toEqual({ ok: true, prs: [status('main', 1)] });
-    expect(askedBranches(ghCalls()[0])).toEqual(['main']);
+    ghReply = forge({ prs: [headed(3, 'acme/app', 'feature/x'), headed(9, 'upstream/app', 'feature/x'), headed(1, 'acme/app', 'main')] });
+    const outcome = await fetchOnce([worktree('main', repo), worktree('feature/x')]);
+    expect(outcome.ok ? sorted(outcome.prs) : outcome).toEqual([status('feature/x', 9), status('main', 1)]);
+    expect(refsAsked(ghCalls()[0])).toEqual({ 'acme/app': ['main'], 'upstream/app': ['feature/x'] });
   });
 
   it('looks a branch without any configuration up by its own name', async () => {
@@ -681,6 +856,371 @@ describe('githubFetcher: which pull request', () => {
   it('lists only branches that have a pull request', async () => {
     ghReply = answer({ 'feature/x': { ref: [pr(12)] } });
     expect(await fetchOnce([worktree('feature/x'), worktree('fix/y')])).toEqual({ ok: true, prs: [status('feature/x', 12)] });
+  });
+});
+
+const FORK = 'https://github.com/forker/app.git';
+
+/** Creates `branch` with `branch.<branch>.*` set from `config`. */
+const branchWith = (branch: string, config: Readonly<Record<string, string>> = {}): void => {
+  git(repo, 'branch', branch);
+  for (const [key, value] of Object.entries(config)) git(repo, 'config', `branch.${branch}.${key}`, value);
+};
+
+const getUrlRemotes = (): string[] =>
+  calls
+    .filter((c) => c.command === 'git' && c.args[0] === 'remote' && c.args[1] === 'get-url')
+    .map((c) => c.args[2] ?? '')
+    .sort((a, b) => a.localeCompare(b));
+
+describe('buildQuery: push repositories', () => {
+  const head = (repository: string, branch: string): { repository: { owner: string; name: string }; branch: string } => {
+    const [owner = '', name = ''] = repository.split('/');
+    return { repository: { owner, name }, branch };
+  };
+  const heads = [
+    head('acme/app', 'main'),
+    head('forker/app', 'feature/x'),
+    head('Forker/App', 'wip'),
+    head('other/app', 'feature/x'),
+    head('ACME/app', 'fix/y'),
+  ];
+  const build = (): { built: GraphqlBody; blocks: QueriedBlock[]; forks: QueriedBlock[] } => {
+    const built = buildQuery({ owner: 'acme', name: 'app' }, heads);
+    const blocks = parseQuery(built);
+    return { built, blocks, forks: blocks.filter((b) => b.alias !== null) };
+  };
+  const names = (lookups: readonly Lookup[], openOnly: boolean): string[] =>
+    lookups
+      .filter((l) => l[2] === openOnly)
+      .map((l) => l[1])
+      .sort((a, b) => a.localeCompare(b));
+
+  it("adds one named block per distinct fork, asking each by ref only for the branches pushed to it, and origin's for its own", () => {
+    const { built, blocks, forks } = build();
+    expect(refsOf(built)).toEqual({ 'acme/app': ['fix/y', 'main'], 'forker/app': ['feature/x', 'wip'], 'other/app': ['feature/x'] });
+    expect(blocks.filter((b) => b.alias === null).map((b) => b.repository)).toEqual(['acme/app']);
+    expect(forks.map((b) => b.alias)).toEqual([expect.stringMatching(/^f\d+$/), expect.stringMatching(/^f\d+$/)]);
+    expect(new Set(forks.map((b) => b.alias)).size).toBe(2);
+    expect(blocks.every((b) => b.named)).toBe(true);
+  });
+
+  it('asks by head name once per distinct pushed name, on origin and its parent only', () => {
+    const { blocks, forks } = build();
+    const distinct = ['feature/x', 'fix/y', 'main', 'wip'];
+    const [origin] = blocks.filter((b) => b.alias === null);
+    for (const lookups of [origin?.heads ?? [], origin?.parent ?? []]) {
+      expect(names(lookups, false)).toEqual(distinct);
+      expect(names(lookups, true)).toEqual(distinct);
+    }
+    for (const fork of forks) {
+      expect(fork.heads).toEqual([]);
+      expect(fork.parent).toBeNull();
+    }
+  });
+
+  it('declares every variable it uses and uses every variable it declares', () => {
+    const { built } = build();
+    const declared = [...(/^query\(([^)]*)\)/.exec(built.query)?.[1] ?? '').matchAll(/\$(\w+): String!/g)].map(([, v]) => v);
+    const used = new Set([...built.query.slice(built.query.indexOf('{')).matchAll(/\$(\w+)/g)].map(([, v]) => v));
+    expect(new Set(declared)).toEqual(used);
+    expect(new Set(Object.keys(built.variables))).toEqual(used);
+  });
+});
+
+describe('githubFetcher: the push remote', () => {
+  beforeEach(() => {
+    git(repo, 'remote', 'add', 'fork', FORK);
+  });
+
+  it("looks a branch whose remote is a fork up as the fork's branch of its own name, keyed by the local branch", async () => {
+    const branch = 'forker/graphql-parameters';
+    branchWith(branch, { remote: 'fork', merge: `refs/heads/${branch}` });
+    ghReply = forge({ prs: [headed(768, 'forker/app', branch), headed(3, 'acme/app', branch)] });
+    expect(await fetchOnce([worktree(branch)])).toEqual({ ok: true, prs: [status(branch, 768)] });
+    expect(refsAsked(ghCalls()[0])).toEqual({ 'acme/app': [], 'forker/app': [branch] });
+  });
+
+  it.each([['branch.feature/x.pushRemote'], ['remote.pushDefault']])(
+    'looks a branch tracking origin up on the fork when %s names it',
+    async (key) => {
+      branchWith('feature/x', { remote: 'origin', merge: 'refs/heads/feature/x' });
+      git(repo, 'config', key, 'fork');
+      ghReply = forge({ prs: [headed(9, 'forker/app', 'feature/x'), headed(3, 'acme/app', 'feature/x')] });
+      expect(await fetchOnce([worktree('feature/x')])).toEqual({ ok: true, prs: [status('feature/x', 9)] });
+      expect(refsAsked(ghCalls()[0])).toEqual({ 'acme/app': [], 'forker/app': ['feature/x'] });
+    },
+  );
+
+  it.each(['upstream', 'tracking'])(
+    "looks a branch tracking the fork up as the fork's upstream name with push.default %s",
+    async (mode) => {
+      git(repo, 'config', 'push.default', mode);
+      branchWith('wip', { remote: 'fork', merge: 'refs/heads/feature/x' });
+      ghReply = forge({ prs: [headed(9, 'forker/app', 'feature/x'), headed(4, 'forker/app', 'wip'), headed(3, 'acme/app', 'feature/x')] });
+      expect(await fetchOnce([worktree('wip')])).toEqual({ ok: true, prs: [status('wip', 9)] });
+      expect(refsAsked(ghCalls()[0])).toEqual({ 'acme/app': [], 'forker/app': ['feature/x'] });
+    },
+  );
+
+  it('looks a branch up by its own name on its push remote with push.default upstream when it tracks another remote', async () => {
+    git(repo, 'config', 'push.default', 'upstream');
+    branchWith('wip', { remote: 'origin', merge: 'refs/heads/feature/x', pushRemote: 'fork' });
+    ghReply = forge({ prs: [headed(4, 'forker/app', 'wip'), headed(9, 'forker/app', 'feature/x'), headed(3, 'acme/app', 'feature/x')] });
+    expect(await fetchOnce([worktree('wip')])).toEqual({ ok: true, prs: [status('wip', 4)] });
+    expect(refsAsked(ghCalls()[0])).toEqual({ 'acme/app': [], 'forker/app': ['wip'] });
+  });
+});
+
+describe('githubFetcher: the push repository', () => {
+  it("reads the URL of each distinct push remote of a worktree's branch once, within 5 s, and origin's only once", async () => {
+    git(repo, 'remote', 'add', 'fork', FORK);
+    git(repo, 'remote', 'add', 'fork2', 'https://github.com/second/app.git');
+    git(repo, 'remote', 'add', 'unused', 'https://github.com/unused/app.git');
+    branchWith('a', { pushRemote: 'fork' });
+    branchWith('b', { pushRemote: 'fork' });
+    branchWith('c', { pushRemote: 'fork2' });
+    branchWith('d', { pushRemote: 'unused' });
+    ghReply = forge();
+    const abort = new AbortController();
+    expect(await githubFetcher(run)(repo, [worktree('main', repo), worktree('a'), worktree('b'), worktree('c')], abort.signal)).toEqual({
+      ok: true,
+      prs: [],
+    });
+    expect(getUrlRemotes()).toEqual(['fork', 'fork2', 'origin']);
+    for (const call of calls.filter((c) => c.command === 'git')) {
+      expect(call.options.timeoutMs).toBe(5000);
+      expect(call.options.signal).toBe(abort.signal);
+    }
+    expect(refsAsked(ghCalls()[0])).toEqual({ 'acme/app': ['main'], 'forker/app': ['a', 'b'], 'second/app': ['c'] });
+  });
+
+  it('lists nothing for a branch whose push remote is not configured, and the others', async () => {
+    branchWith('feature/x', { pushRemote: 'nosuch' });
+    ghReply = forge({ prs: [headed(1, 'acme/app', 'main'), headed(3, 'acme/app', 'feature/x')] });
+    expect(await fetchOnce([worktree('main', repo), worktree('feature/x')])).toEqual({ ok: true, prs: [status('main', 1)] });
+    expect(refsAsked(ghCalls()[0])).toEqual({ 'acme/app': ['main'] });
+  });
+
+  it.each([
+    ['exits 1', exit(1, '', 'error: something'), 'exit'],
+    ['exits 128', exit(128, '', 'fatal: bad config'), 'exit'],
+    ['times out', { kind: 'timeout' }, 'timeout'],
+  ] as const)("fails without running gh when reading a push remote's URL %s", async (_name, reply, failure) => {
+    git(repo, 'remote', 'add', 'fork', FORK);
+    branchWith('feature/x', { pushRemote: 'fork' });
+    gitReply = (args) => (isGetUrl('fork')(args) ? reply : undefined);
+    expect(await fetchOnce([worktree('main', repo), worktree('feature/x')])).toEqual({ ok: false, failure });
+    expect(ghCalls()).toHaveLength(0);
+  });
+
+  it.each([
+    ['no GitHub form', '/srv/git/app.git'],
+    ['another host', 'https://gitlab.com/forker/app'],
+    ['another GitHub host', 'https://github.example.com/forker/app.git'],
+  ])('lists nothing for a branch whose push remote has %s, and asks nothing of it', async (_name, url) => {
+    git(repo, 'remote', 'add', 'fork', url);
+    branchWith('feature/x', { pushRemote: 'fork' });
+    ghReply = forge({ prs: [headed(1, 'acme/app', 'main'), headed(9, 'forker/app', 'feature/x')] });
+    expect(await fetchOnce([worktree('main', repo), worktree('feature/x')])).toEqual({ ok: true, prs: [status('main', 1)] });
+    expect(refsAsked(ghCalls()[0])).toEqual({ 'acme/app': ['main'] });
+  });
+
+  it("keeps a push remote on origin's host compared ignoring case", async () => {
+    git(repo, 'remote', 'add', 'fork', 'https://GitHub.com/forker/app.git');
+    branchWith('feature/x', { pushRemote: 'fork' });
+    ghReply = forge({ prs: [headed(9, 'forker/app', 'feature/x')] });
+    expect(await fetchOnce([worktree('feature/x')])).toEqual({ ok: true, prs: [status('feature/x', 9)] });
+  });
+
+  it.each([
+    ['github.com', [status('feature/x', 9)]],
+    ['gitlab.com', []],
+  ] as const)("resolves a push remote's SSH host alias through ssh -G to %s, keeping it only on origin's host", async (resolved, prs) => {
+    git(repo, 'remote', 'add', 'fork', 'git@gh-fork:forker/app.git');
+    branchWith('feature/x', { pushRemote: 'fork' });
+    sshReply = (host) => (host === 'gh-fork' ? exit(0, `user git\nhostname ${resolved}\n`) : exit(255, '', 'ssh: unexpected'));
+    ghReply = forge({ prs: [headed(9, 'forker/app', 'feature/x')] });
+    expect(await fetchOnce([worktree('feature/x')])).toEqual({ ok: true, prs });
+    expect(calls.filter((c) => c.command === 'ssh').map((c) => c.args)).toEqual([['-G', 'gh-fork']]);
+    expect(ghCalls().some((call) => 'forker/app' in refsAsked(call))).toBe(prs.length > 0);
+  });
+
+  it("looks a branch up on its push remote's URL repository, not its pushurl's", async () => {
+    git(repo, 'remote', 'add', 'fork', FORK);
+    git(repo, 'config', 'remote.fork.pushurl', 'https://github.com/elsewhere/app.git');
+    branchWith('feature/x', { pushRemote: 'fork' });
+    ghReply = forge({ prs: [headed(9, 'forker/app', 'feature/x'), headed(4, 'elsewhere/app', 'feature/x')] });
+    expect(await fetchOnce([worktree('feature/x')])).toEqual({ ok: true, prs: [status('feature/x', 9)] });
+    expect(refsAsked(ghCalls()[0])).toEqual({ 'acme/app': [], 'forker/app': ['feature/x'] });
+  });
+
+  it("lists origin's branches when origin's pushurl is no_push", async () => {
+    git(repo, 'config', 'remote.origin.pushurl', 'no_push');
+    ghReply = forge({ prs: [headed(1, 'acme/app', 'main')] });
+    expect(await fetchOnce([worktree('main', repo)])).toEqual({ ok: true, prs: [status('main', 1)] });
+  });
+
+  it("compares a push remote's host with the host origin's SSH alias resolves to", async () => {
+    git(repo, 'remote', 'set-url', 'origin', 'git@gh-work:acme/app.git');
+    git(repo, 'remote', 'add', 'fork', FORK);
+    branchWith('feature/x', { pushRemote: 'fork' });
+    sshReply = (host) => (host === 'gh-work' ? exit(0, 'hostname github.com\n') : exit(255, '', 'ssh: unexpected'));
+    ghReply = forge({ prs: [headed(9, 'forker/app', 'feature/x')] });
+    expect(await fetchOnce([worktree('feature/x')])).toEqual({ ok: true, prs: [status('feature/x', 9)] });
+  });
+
+  it("folds a push remote naming origin's repository, ignoring case, into origin's block", async () => {
+    git(repo, 'remote', 'add', 'mine', 'https://github.com/ACME/App.git');
+    branchWith('feature/x', { pushRemote: 'mine' });
+    ghReply = forge({ prs: [headed(12, 'acme/app', 'feature/x')] });
+    expect(await fetchOnce([worktree('feature/x')])).toEqual({ ok: true, prs: [status('feature/x', 12)] });
+    expect(refsAsked(ghCalls()[0])).toEqual({ 'acme/app': ['feature/x'] });
+  });
+
+  it('asks one block for two push remotes naming the same fork', async () => {
+    git(repo, 'remote', 'add', 'fork', FORK);
+    git(repo, 'remote', 'add', 'again', 'git@github.com:Forker/App.git');
+    sshReply = exit(0, 'hostname github.com\n');
+    branchWith('a', { pushRemote: 'fork' });
+    branchWith('b', { pushRemote: 'again' });
+    ghReply = forge({ prs: [headed(1, 'forker/app', 'a'), headed(2, 'forker/app', 'b')] });
+    const outcome = await fetchOnce([worktree('a'), worktree('b')]);
+    expect(outcome.ok ? sorted(outcome.prs) : outcome).toEqual([status('a', 1), status('b', 2)]);
+    expect(refsAsked(ghCalls()[0])).toEqual({ 'acme/app': [], 'forker/app': ['a', 'b'] });
+  });
+});
+
+describe('githubFetcher: candidates on a push repository', () => {
+  beforeEach(() => {
+    git(repo, 'remote', 'add', 'fork', FORK);
+    branchWith('feature/x', { pushRemote: 'fork' });
+  });
+
+  const fetchFor = (world: Forge) => {
+    ghReply = forge(world);
+    return fetchOnce([worktree('feature/x')]);
+  };
+
+  it("finds the fork's pull request into origin by its ref", async () => {
+    expect(await fetchFor({ prs: [headed(9, 'forker/app', 'feature/x')] })).toEqual({ ok: true, prs: [status('feature/x', 9)] });
+  });
+
+  it("finds the fork's merged pull request into origin by head name after the fork's branch was deleted", async () => {
+    expect(await fetchFor({ prs: [headed(9, 'forker/app', 'feature/x', { state: 'MERGED' })], deleted: ['forker/app:feature/x'] })).toEqual(
+      { ok: true, prs: [status('feature/x', 9, { state: 'merged' })] },
+    );
+  });
+
+  it.each([
+    ['by its ref', []],
+    ["by head name after the fork's branch was deleted", ['forker/app:feature/x']],
+  ])("finds the fork's pull request into origin's parent %s", async (_name, deleted) => {
+    const intoUpstream = headed(9, 'forker/app', 'feature/x', {
+      url: 'https://github.com/upstream/app/pull/9',
+      repository: { nameWithOwner: 'upstream/app' },
+    });
+    expect(await fetchFor({ prs: [intoUpstream], deleted })).toEqual({
+      ok: true,
+      prs: [status('feature/x', 9, { url: 'https://github.com/upstream/app/pull/9' })],
+    });
+  });
+
+  it.each([
+    ["origin's", 'acme/app'],
+    ["another fork's", 'other/app'],
+  ])('lists no pull request of %s same-named branch for a branch pushed to the fork', async (_name, head) => {
+    expect(await fetchFor({ prs: [headed(3, head, 'feature/x')] })).toEqual({ ok: true, prs: [] });
+    expect(await fetchFor({ prs: [headed(3, head, 'feature/x')], deleted: ['forker/app:feature/x'] })).toEqual({ ok: true, prs: [] });
+  });
+
+  it("drops the fork's pull request into a repository other than origin or its parent", async () => {
+    const intoFork = headed(9, 'forker/app', 'feature/x', { repository: { nameWithOwner: 'forker/app' } });
+    expect(await fetchFor({ prs: [intoFork] })).toEqual({ ok: true, prs: [] });
+  });
+
+  it('gives each of two branches pushed as feature/x, to origin and to the fork, its own pull request', async () => {
+    git(repo, 'config', 'push.default', 'upstream');
+    branchWith('wip', { remote: 'fork', merge: 'refs/heads/feature/x' });
+    git(repo, 'config', 'branch.feature/x.pushRemote', 'origin');
+    ghReply = forge({ prs: [headed(3, 'acme/app', 'feature/x'), headed(9, 'forker/app', 'feature/x')] });
+    const outcome = await fetchOnce([worktree('feature/x'), worktree('wip')]);
+    expect(outcome.ok ? sorted(outcome.prs) : outcome).toEqual([status('feature/x', 3), status('wip', 9)]);
+    expect(refsAsked(ghCalls()[0])).toEqual({ 'acme/app': ['feature/x'], 'forker/app': ['feature/x'] });
+  });
+
+  it("finds the fork's pull request behind five newer ones into origin headed by other forks' same-named branch", async () => {
+    git(repo, 'config', 'branch.main.pushRemote', 'fork');
+    const foreign = [1, 2, 3, 4, 5].map((n) =>
+      headed(n + 1, `other${String(n)}/app`, 'main', { updatedAt: `2026-11-2${String(n)}T10:00:00Z` }),
+    );
+    ghReply = forge({ prs: [...foreign, headed(1, 'forker/app', 'main', { updatedAt: '2026-11-10T10:00:00Z' })] });
+    expect(await fetchOnce([worktree('main', repo)])).toEqual({ ok: true, prs: [status('main', 1)] });
+  });
+
+  it.each([
+    ['by its ref', []],
+    ['by head name', ['Forker/App:feature/x']],
+  ])('compares a renamed fork by the name GitHub returns, ignoring case, %s', async (_name, deleted) => {
+    git(repo, 'remote', 'set-url', 'fork', 'https://github.com/forker/old-app.git');
+    const world = { prs: [headed(9, 'forker/APP', 'feature/x')], renamed: { 'forker/old-app': 'Forker/App' }, deleted };
+    expect(await fetchFor(world)).toEqual({ ok: true, prs: [status('feature/x', 9)] });
+  });
+});
+
+describe('githubFetcher: a push repository GitHub does not resolve', () => {
+  beforeEach(() => {
+    git(repo, 'remote', 'add', 'gone', 'https://github.com/gone/app.git');
+    git(repo, 'remote', 'add', 'fork', FORK);
+    branchWith('lost', { pushRemote: 'gone' });
+    branchWith('feature/x', { pushRemote: 'fork' });
+  });
+
+  const prs = [headed(12, 'acme/app', 'main'), headed(9, 'forker/app', 'feature/x'), headed(5, 'acme/app', 'lost')];
+  const all = [worktree('main', repo), worktree('lost'), worktree('feature/x')];
+  const message = 'Something went wrong while executing your query.';
+
+  it("succeeds without that fork's branches, listing the others", async () => {
+    ghReply = forge({ prs, unresolved: ['gone/app'] });
+    const outcome = await fetchOnce(all);
+    expect(ghCalls()).toHaveLength(1);
+    expect(outcome.ok ? sorted(outcome.prs) : outcome).toEqual([status('feature/x', 9), status('main', 12)]);
+  });
+
+  it("succeeds without a fork's branches when the error is inside its block", async () => {
+    ghReply = forge({ prs, errors: (aliasOf) => [{ type: 'FORBIDDEN', path: [aliasOf('forker/app'), 'r0'], message }] });
+    const outcome = await fetchOnce(all);
+    expect(outcome.ok ? sorted(outcome.prs) : outcome).toEqual([status('main', 12)]);
+  });
+
+  it.each([
+    [
+      "on origin's block",
+      (aliasOf: (r: string) => string): unknown[] => [notFound(aliasOf('gone/app'), 'gone/app'), { message, path: ['repository'] }],
+    ],
+    ['without a path', (aliasOf: (r: string) => string): unknown[] => [notFound(aliasOf('gone/app'), 'gone/app'), { message }]],
+    ['with an empty path', (): unknown[] => [{ message, path: [] }]],
+    ['with a path that is no array', (aliasOf: (r: string) => string): unknown[] => [{ message, path: aliasOf('gone/app') }]],
+    [
+      'with a path merely starting with a fork alias',
+      (aliasOf: (r: string) => string): unknown[] => [{ message, path: [`${aliasOf('gone/app')}x`] }],
+    ],
+  ])('fails with exit on an error %s', async (_name, errors) => {
+    ghReply = forge({ prs, unresolved: ['gone/app'], errors });
+    expect(await fetchOnce(all)).toEqual({ ok: false, failure: 'exit' });
+  });
+
+  it.each([
+    ['no JSON', 'not json'],
+    ['JSON without data', JSON.stringify({ errors: [{ type: 'NOT_FOUND', path: ['f0'], message }] })],
+  ])('fails with exit when gh exits 1 printing %s', async (_name, stdout) => {
+    ghReply = exit(1, stdout, 'gh: Could not resolve to a Repository\n');
+    expect(await fetchOnce(all)).toEqual({ ok: false, failure: 'exit' });
+  });
+
+  it('fails with exit when gh exits 1 reporting an error on a fork alias the query has none of', async () => {
+    ghReply = forge({ prs, errors: () => [{ type: 'NOT_FOUND', path: ['f0'], message }] });
+    expect(await fetchOnce([worktree('main', repo)])).toEqual({ ok: false, failure: 'exit' });
   });
 });
 

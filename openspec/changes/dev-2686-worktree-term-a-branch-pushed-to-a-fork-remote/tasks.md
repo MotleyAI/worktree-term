@@ -1,13 +1,13 @@
 ## 1. Tests first (pr-tests)
 
-- [ ] 1.1 `src/daemon/prs/github.test.ts`, push remote and pushed name per design D1 (real git, fake runner for `gh`). Assert the branches asked, the push repository each is filtered by, and the local branch each status is keyed by. Cover:
+- [x] 1.1 `src/daemon/prs/github.test.ts`, push remote and pushed name per design D1 (real git, fake runner for `gh`). Assert the branches asked, the push repository each is filtered by, and the local branch each status is keyed by. Cover:
   - a branch with `branch.<b>.remote` set to a fork remote and `push.default` unset → looked up as the fork's `<b>` (the issue's `anismiles/graphql-parameters` shape);
   - `branch.<b>.pushRemote` and `remote.pushDefault` naming a fork;
   - `push.default` `upstream` and `tracking` with `branch.<b>.remote` = the fork → the upstream's name on the fork;
   - `upstream` with `pushRemote` ≠ `branch.<b>.remote` → own name.
 
   Verify they fail.
-- [ ] 1.2 `src/daemon/prs/github.test.ts`, push repository per design D2. Cover:
+- [x] 1.2 `src/daemon/prs/github.test.ts`, push repository per design D2. Cover:
   - `git remote get-url <fork>` runs once per distinct non-origin push remote and never for origin;
   - exit 2 → no PR for that remote's branches, and the refresh succeeds;
   - any other exit → `exit`;
@@ -19,7 +19,7 @@
   - a remote whose URL names origin's repository (case differing) → folded into origin's block.
 
   Verify they fail.
-- [ ] 1.3 `src/daemon/prs/github.test.ts`, query shape per design D4 (`buildQuery` or its successor). Cover:
+- [x] 1.3 `src/daemon/prs/github.test.ts`, query shape per design D4 (`buildQuery` or its successor). Cover:
   - one top-level block per distinct non-origin push repository;
   - its `ref(...)` aliases only for branches pushed to it;
   - origin's ref aliases only for origin-pushed branches;
@@ -27,7 +27,7 @@
   - no fork block when every branch is pushed to origin. Pin today's query shape for that case unchanged apart from alias selection.
 
   Verify they fail.
-- [ ] 1.4 `src/daemon/prs/github.test.ts`, candidates per design D4. Cover:
+- [x] 1.4 `src/daemon/prs/github.test.ts`, candidates per design D4. Cover:
   - a fork PR into origin is found through the fork's ref aliases and through origin's head-name aliases;
   - a fork PR into origin's parent is found;
   - another fork's same-named head → none (scenario "Same branch name in another fork than the push remote");
@@ -38,7 +38,7 @@
   - a renamed fork is compared by the `nameWithOwner` GitHub returns, ignoring case.
 
   Verify they fail.
-- [ ] 1.5 `src/daemon/prs/github.test.ts`, partial errors per design D4 (`gh` exit 1 with a GraphQL body on stdout). Cover:
+- [x] 1.5 `src/daemon/prs/github.test.ts`, partial errors per design D4 (`gh` exit 1 with a GraphQL body on stdout). Cover:
   - every error with `path[0]` exactly a fork alias → success, those forks' branches without PR, the others listed, including a resolvable fork beside the unresolved one;
   - the tolerated block being `null`;
   - an error on origin's block alongside a fork error → `exit`;
@@ -47,20 +47,20 @@
   - exit 1 when there are no fork blocks → `exit` (unchanged).
 
   Verify they fail.
-- [ ] 1.6 `src/daemon/prs/github.test.ts`, align the existing tests that pin "tracks or is pushed to another remote → not asked" to the new rule. Ask the user for approval first, naming each test and what changes in it.
-- [ ] 1.7 `test/support/fake-gh.ts`:
+- [x] 1.6 `src/daemon/prs/github.test.ts`, align the existing tests that pin "tracks or is pushed to another remote → not asked" to the new rule. Ask the user for approval first, naming each test and what changes in it.
+- [x] 1.7 `test/support/fake-gh.ts`:
   - answer per (head repository, branch), with each node's `headRepository` set accordingly;
   - answer the fork blocks;
   - support a behaviour that exits 1 with a partial-error body for named fork blocks.
 
   Keep the existing behaviours working unchanged.
-- [ ] 1.8 `test/process/daemon-prs.test.ts`. Cover:
+- [x] 1.8 `test/process/daemon-prs.test.ts`. Cover:
   - a worktree on a branch whose `branch.<b>.remote` is a fork remote (GitHub URL on origin's host) gets that fork's PR in `prStatus`, beside an origin branch's PR;
   - `gh` runs once per refresh with origin and three forks;
   - a fork answered as unresolved leaves the other branches listed and sends no `error`.
 
   Verify they fail.
-- [ ] 1.9 Codex review of the tests against the spec delta and design.
+- [x] 1.9 Codex review of the tests against the spec delta and design.
 
 ## 2. Daemon
 

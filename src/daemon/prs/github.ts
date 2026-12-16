@@ -184,10 +184,10 @@ const response = z.object({
   }),
 });
 type Data = z.infer<typeof response>['data'];
-/** A body `gh` prints when it exits 1 on GraphQL errors. */
+/** A body `gh` prints when it exits 1 on GraphQL errors that each report one top-level repository unresolved. */
 const partial = z.object({
   data: z.record(z.string(), z.unknown()),
-  errors: z.array(z.looseObject({ path: z.array(z.unknown()).min(1) })).min(1),
+  errors: z.array(z.looseObject({ type: z.enum(['NOT_FOUND', 'FORBIDDEN']), path: z.tuple([z.string()]) })).min(1),
 });
 
 const STATE = { MERGED: 'merged', CLOSED: 'closed', OPEN: 'open' } as const;
@@ -300,10 +300,11 @@ const toleratedOf = (stdout: string, layout: Layout): { body: unknown; tolerated
   if (!parsed.success) return null;
   const forks = new Set(layout.forks.map((block) => block.key));
   const tolerated = new Set<string>();
-  for (const { path } of parsed.data.errors) {
-    const [first] = path;
-    if (typeof first !== 'string' || !forks.has(first)) return null;
-    tolerated.add(first);
+  for (const {
+    path: [alias],
+  } of parsed.data.errors) {
+    if (!forks.has(alias)) return null;
+    tolerated.add(alias);
   }
   return { body: parsed.data, tolerated };
 };
@@ -456,7 +457,7 @@ export const githubFetcher = (run: Runner): Fetch => {
     const repositories = new Map<string, RepoName>([['origin', origin]]);
     for (const remote of remotes) {
       if (remote === 'origin') continue;
-      const url = await query(repo, ['remote', 'get-url', remote], signal, (code) => code === 2);
+      const url = await query(repo, ['remote', 'get-url', '--', remote], signal, (code) => code === 2);
       if (!url.ok) return url;
       const parsed = url.value === null ? null : parseOrigin(url.value.trim());
       if (url.value === null || parsed === null) continue;
@@ -495,7 +496,7 @@ export const githubFetcher = (run: Runner): Fetch => {
   };
 
   return async (repo, worktrees, signal) => {
-    const url = await query(repo, ['remote', 'get-url', 'origin'], signal, () => true);
+    const url = await query(repo, ['remote', 'get-url', '--', 'origin'], signal, () => true);
     if (!url.ok) return url.outcome;
     const origin = url.value === null ? null : parseOrigin(url.value.trim());
     if (url.value === null || origin === null) return EMPTY;

@@ -333,7 +333,7 @@ const isConfigRead = (args: readonly string[]): boolean => args[0] === 'config' 
 const isGetUrl =
   (remote: string) =>
   (args: readonly string[]): boolean =>
-    args.join(' ') === `remote get-url ${remote}`;
+    args.join(' ') === `remote get-url -- ${remote}`;
 
 const run: Runner = (command, args, options) => {
   calls.push({ command, args, options });
@@ -870,7 +870,7 @@ const branchWith = (branch: string, config: Readonly<Record<string, string>> = {
 const getUrlRemotes = (): string[] =>
   calls
     .filter((c) => c.command === 'git' && c.args[0] === 'remote' && c.args[1] === 'get-url')
-    .map((c) => c.args[2] ?? '')
+    .map((c) => c.args.at(-1) ?? '')
     .sort((a, b) => a.localeCompare(b));
 
 describe('buildQuery: push repositories', () => {
@@ -995,11 +995,24 @@ describe('githubFetcher: the push repository', () => {
     expect(refsAsked(ghCalls()[0])).toEqual({ 'acme/app': ['main'], 'forker/app': ['a', 'b'], 'second/app': ['c'] });
   });
 
-  it('lists nothing for a branch whose push remote is not configured, and the others', async () => {
-    branchWith('feature/x', { pushRemote: 'nosuch' });
+  it.each(['nosuch', '--all'])('lists nothing for a branch whose push remote %s is not configured, and the others', async (remote) => {
+    git(repo, 'config', 'set', 'branch.feature/x.pushRemote', remote);
+    git(repo, 'branch', 'feature/x');
     ghReply = forge({ prs: [headed(1, 'acme/app', 'main'), headed(3, 'acme/app', 'feature/x')] });
     expect(await fetchOnce([worktree('main', repo), worktree('feature/x')])).toEqual({ ok: true, prs: [status('main', 1)] });
     expect(refsAsked(ghCalls()[0])).toEqual({ 'acme/app': ['main'] });
+  });
+
+  it('passes every remote to git remote get-url after --', async () => {
+    git(repo, 'remote', 'add', 'fork', FORK);
+    branchWith('feature/x', { pushRemote: 'fork' });
+    ghReply = forge();
+    await fetchOnce([worktree('main', repo), worktree('feature/x')]);
+    const getUrls = calls.filter((c) => c.command === 'git' && c.args[1] === 'get-url').map((c) => c.args);
+    expect(getUrls).toEqual([
+      ['remote', 'get-url', '--', 'origin'],
+      ['remote', 'get-url', '--', 'fork'],
+    ]);
   });
 
   it.each([
@@ -1187,10 +1200,20 @@ describe('githubFetcher: a push repository GitHub does not resolve', () => {
     expect(outcome.ok ? sorted(outcome.prs) : outcome).toEqual([status('feature/x', 9), status('main', 12)]);
   });
 
-  it("succeeds without a fork's branches when the error is inside its block", async () => {
-    ghReply = forge({ prs, errors: (aliasOf) => [{ type: 'FORBIDDEN', path: [aliasOf('forker/app'), 'r0'], message }] });
+  it("succeeds without a fork's branches when GitHub forbids that fork", async () => {
+    ghReply = forge({ prs, errors: (aliasOf) => [{ type: 'FORBIDDEN', path: [aliasOf('forker/app')], message }] });
     const outcome = await fetchOnce(all);
     expect(outcome.ok ? sorted(outcome.prs) : outcome).toEqual([status('main', 12)]);
+  });
+
+  it.each([
+    ['inside its block', (alias: string): unknown => ({ type: 'FORBIDDEN', path: [alias, 'r0'], message })],
+    ['of another type', (alias: string): unknown => ({ type: 'INTERNAL', path: [alias], message })],
+    ['without a type', (alias: string): unknown => ({ path: [alias], message })],
+    ['with a null path segment', (alias: string): unknown => ({ type: 'NOT_FOUND', path: [alias, null], message })],
+  ])("fails with exit on a fork's error %s", async (_name, error) => {
+    ghReply = forge({ prs, errors: (aliasOf) => [error(aliasOf('forker/app'))] });
+    expect(await fetchOnce(all)).toEqual({ ok: false, failure: 'exit' });
   });
 
   it.each([

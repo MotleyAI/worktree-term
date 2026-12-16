@@ -71,8 +71,8 @@ Alternative: `git remote get-url --push`. Rejected (user):
 - Candidate predicate, per branch: `headRepository.nameWithOwner` equals its push repository's `nameWithOwner` as GitHub returned it, and `repository.nameWithOwner` is origin's or origin's parent's, all ignoring case. Using GitHub's names handles renamed repositories exactly as for origin today.
 - Partial errors: `gh` exits 1 and still prints the body (probed).
   - On exit 1, try to parse stdout as a GraphQL body with `data` and a non-empty `errors` array.
-  - The refresh succeeds iff every error has a `path` whose first element exactly equals a fork block alias `f<j>`. Those fork blocks (null or not) give their branches no candidates, ref or head-name.
-  - Anything else fails the refresh as today: any error elsewhere, a missing or malformed `path`, a non-JSON body, or exit 1 with a body that does not parse. This includes a mix of tolerated and fatal errors.
+  - The refresh succeeds iff every error has type NOT_FOUND or FORBIDDEN and a path that is exactly [f<j>], a fork block alias. Those fork blocks (null or not) give their branches no candidates, ref or head-name.
+  - Anything else fails the refresh as today: any error elsewhere, of another type, or with a missing, malformed or deeper `path`, a non-JSON body, or exit 1 with a body that does not parse. This includes a mix of tolerated and fatal errors.
 - Alternatives considered:
   - Head-name lookups on origin and parent only for fork branches. Rejected: DEV-2485 found other forks' same-named heads crowding out `first: 5`, and it would be a second path that must agree by hand.
   - Query each fork in its own request. Rejected: it breaks one request per refresh.
@@ -93,6 +93,8 @@ Alternative: `git remote get-url --push`. Rejected (user):
     - a tolerated error's `path[0]` must equal a fork block alias exactly;
     - a body mixing tolerated and fatal errors fails the refresh, as does an error with a missing or malformed `path`;
     - a tolerated block that is `null` gives its branches no pull request and is not an invalid response.
+12. CodeRabbit: a fork-block error is tolerated whatever its type, so a transient error drops that fork's statuses. Folded (user), into D4: only NOT_FOUND or FORBIDDEN at exactly [f<j>] is tolerated. FORBIDDEN covers forks hidden by SAML or IP allowlists, so one such fork does not freeze every branch.
+13. CodeRabbit: resolve branch settings per worktree when `extensions.worktreeConfig` overrides them. Rejected (user): `branch.*` settings belong to the branch, which every worktree shares, and per-worktree reads would add git processes per worktree to every refresh.
 
 ## Risks / Trade-offs
 

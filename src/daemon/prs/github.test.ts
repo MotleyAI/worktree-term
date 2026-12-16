@@ -996,7 +996,7 @@ describe('githubFetcher: the push repository', () => {
   });
 
   it.each(['nosuch', '--all'])('lists nothing for a branch whose push remote %s is not configured, and the others', async (remote) => {
-    git(repo, 'config', 'set', 'branch.feature/x.pushRemote', remote);
+    git(repo, 'config', '--', 'branch.feature/x.pushRemote', remote);
     git(repo, 'branch', 'feature/x');
     ghReply = forge({ prs: [headed(1, 'acme/app', 'main'), headed(3, 'acme/app', 'feature/x')] });
     expect(await fetchOnce([worktree('main', repo), worktree('feature/x')])).toEqual({ ok: true, prs: [status('main', 1)] });

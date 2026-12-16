@@ -64,13 +64,13 @@
 
 ## 2. Daemon
 
-- [ ] 2.1 `src/daemon/prs/github.ts`, push remote and pushed name per design D1 (generalise `originBranch`/`originBranches` from origin to the branch's push remote). Verify 1.1 passes.
-- [ ] 2.2 `src/daemon/prs/github.ts`, push repositories per design D2: `git remote get-url` per distinct non-origin push remote (5 s, exit 2 = none), `parseOrigin`, `ssh -G` host resolution through the existing cache, host match against origin, and dedup by `owner/name` ignoring case. Verify 1.2 passes.
-- [ ] 2.3 `src/daemon/prs/github.ts`, query and candidates per design D4: fork blocks, per-branch predicate against the returned `nameWithOwner`, and zod schemas for the fork blocks. Verify 1.3, 1.4 and 1.6 pass.
-- [ ] 2.4 `src/daemon/prs/github.ts`, partial-error handling per design D4: parse the `gh` exit-1 body with zod, tolerate only errors whose `path[0]` is exactly a fork alias, and fail on everything else. Verify 1.5, 1.7 and 1.8 pass.
-- [ ] 2.5 Re-capture `src/daemon/prs/github-capture.json` from real `gh api graphql` with the new query, never hand-edited. Use MotleyAI/slayer as origin, with branch `anismiles/graphql-parameters` pushed to `anismiles/slayer` (PR #768) plus one origin branch with a PR. Re-capture a second body with an extra fork block naming a repository that does not exist (exit 1, NOT_FOUND). Update the capture test to cover both. Verify it passes.
+- [x] 2.1 `src/daemon/prs/github.ts`, push remote and pushed name per design D1 (generalise `originBranch`/`originBranches` from origin to the branch's push remote). Verify 1.1 passes.
+- [x] 2.2 `src/daemon/prs/github.ts`, push repositories per design D2: `git remote get-url` per distinct non-origin push remote (5 s, exit 2 = none), `parseOrigin`, `ssh -G` host resolution through the existing cache, host match against origin, and dedup by `owner/name` ignoring case. Verify 1.2 passes.
+- [x] 2.3 `src/daemon/prs/github.ts`, query and candidates per design D4: fork blocks, per-branch predicate against the returned `nameWithOwner`, and zod schemas for the fork blocks. Verify 1.3, 1.4 and 1.6 pass.
+- [x] 2.4 `src/daemon/prs/github.ts`, partial-error handling per design D4: parse the `gh` exit-1 body with zod, tolerate only errors whose `path[0]` is exactly a fork alias, and fail on everything else. Verify 1.5, 1.7 and 1.8 pass.
+- [x] 2.5 Re-capture `src/daemon/prs/github-capture.json` from real `gh api graphql` with the new query, never hand-edited. Use MotleyAI/slayer as origin, with branch `anismiles/graphql-parameters` pushed to `anismiles/slayer` (PR #768) plus one origin branch with a PR. Re-capture a second body with an extra fork block naming a repository that does not exist (exit 1, NOT_FOUND). Update the capture test to cover both. Verify it passes.
 
 ## 3. Gates
 
-- [ ] 3.1 Run the local test scope (`la-affected-tests --base main`, plus `test/process/daemon-prs.test.ts`); all green.
-- [ ] 3.2 Enforcement bundle: `la-arch-check`, LikeC4 validation, `trmv-typecheck`, `pnpm lint`; all green.
+- [x] 3.1 Run the local test scope (`la-affected-tests --base main`, plus `test/process/daemon-prs.test.ts`); all green.
+- [x] 3.2 Enforcement bundle: `la-arch-check`, LikeC4 validation, `trmv-typecheck`, `pnpm lint`; all green.

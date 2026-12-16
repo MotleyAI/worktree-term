@@ -1281,34 +1281,54 @@ describe('githubFetcher: mapping', () => {
 });
 
 describe('githubFetcher: a response captured from GitHub', () => {
-  it('parses it into each branch status', async () => {
-    const captured = readFileSync(join(import.meta.dirname, 'github-capture.json'), 'utf8');
-    git(repo, 'remote', 'set-url', 'origin', 'git@github.com:MotleyAI/worktree-term.git');
+  const FORK_BRANCH = 'anismiles/graphql-parameters';
+  const ORIGIN_BRANCH = 'egor/dev-2680-a-query-variable-with-no-value-and-no-default';
+  const merged = (branch: string, number: number): PrStatus => ({
+    branch,
+    number,
+    url: `https://github.com/MotleyAI/slayer/pull/${String(number)}`,
+    state: 'merged',
+    checks: 'passing',
+    conflicts: false,
+    review: null,
+  });
+
+  beforeEach(() => {
+    git(repo, 'remote', 'set-url', 'origin', 'git@github.com:MotleyAI/slayer.git');
+    git(repo, 'remote', 'add', 'anismiles', 'https://github.com/anismiles/slayer.git');
+    git(repo, 'remote', 'add', 'gone', 'https://github.com/anismiles/wtd-no-such-repo.git');
+    git(repo, 'config', 'push.default', 'upstream');
+    branchWith(FORK_BRANCH, { remote: 'anismiles', merge: `refs/heads/${FORK_BRANCH}` });
+    branchWith('lost', { remote: 'gone', merge: `refs/heads/${FORK_BRANCH}` });
     sshReply = exit(0, 'hostname github.com\n');
-    ghReply = exit(0, captured);
-    const branches = ['egor/dev-2359-worktree-term-sidebar-toggle-to-show-only', 'egor/empty-worktree-choices-focus', 'wtd-no-such-branch'];
+  });
+
+  const captured = (file: string): string => readFileSync(join(import.meta.dirname, file), 'utf8');
+
+  it("parses it into each branch status, a fork branch's included", async () => {
+    ghReply = exit(0, captured('github-capture.json'));
+    const branches = [FORK_BRANCH, ORIGIN_BRANCH, 'wtd-no-such-branch'];
     expect(await fetchOnce(branches.map((b) => worktree(b)))).toEqual({
       ok: true,
-      prs: [
-        {
-          branch: branches[0],
-          number: 27,
-          url: 'https://github.com/MotleyAI/worktree-term/pull/27',
-          state: 'merged',
-          checks: 'passing',
-          conflicts: false,
-          review: null,
-        },
-        {
-          branch: branches[1],
-          number: 19,
-          url: 'https://github.com/MotleyAI/worktree-term/pull/19',
-          state: 'closed',
-          checks: 'failing',
-          conflicts: true,
-          review: null,
-        },
-      ],
+      prs: [merged(FORK_BRANCH, 768), merged(ORIGIN_BRANCH, 779)],
     });
+    expect(refsAsked(ghCalls()[0])).toEqual({
+      'motleyai/slayer': [ORIGIN_BRANCH, 'wtd-no-such-branch'],
+      'anismiles/slayer': [FORK_BRANCH],
+    });
+  });
+
+  it('parses one with a push repository GitHub does not resolve, listing the other branches', async () => {
+    ghReply = exit(
+      1,
+      captured('github-capture-unresolved.json'),
+      "gh: Could not resolve to a Repository with the name 'anismiles/wtd-no-such-repo'.\n",
+    );
+    const branches = [FORK_BRANCH, ORIGIN_BRANCH, 'wtd-no-such-branch', 'lost'];
+    expect(await fetchOnce(branches.map((b) => worktree(b)))).toEqual({
+      ok: true,
+      prs: [merged(FORK_BRANCH, 768), merged(ORIGIN_BRANCH, 779)],
+    });
+    expect(refsAsked(ghCalls()[0])).toMatchObject({ 'anismiles/wtd-no-such-repo': [FORK_BRANCH] });
   });
 });

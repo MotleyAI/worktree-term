@@ -1,23 +1,23 @@
 {
   "data": {
     "repository": {
-      "nameWithOwner": "MotleyAI/worktree-term",
-      "r0": {
+      "nameWithOwner": "MotleyAI/slayer",
+      "r1": {
         "all": {
           "nodes": [
             {
-              "number": 27,
-              "url": "https://github.com/MotleyAI/worktree-term/pull/27",
+              "number": 779,
+              "url": "https://github.com/MotleyAI/slayer/pull/779",
               "state": "MERGED",
               "isDraft": false,
-              "updatedAt": "2026-11-20T10:00:03Z",
+              "updatedAt": "2026-12-16T13:36:46Z",
               "mergeable": "UNKNOWN",
               "reviewDecision": null,
               "headRepository": {
-                "nameWithOwner": "MotleyAI/worktree-term"
+                "nameWithOwner": "MotleyAI/slayer"
               },
               "repository": {
-                "nameWithOwner": "MotleyAI/worktree-term"
+                "nameWithOwner": "MotleyAI/slayer"
               },
               "commits": {
                 "nodes": [
@@ -37,21 +37,22 @@
           "nodes": []
         }
       },
+      "r2": null,
       "n0": {
         "nodes": [
           {
-            "number": 27,
-            "url": "https://github.com/MotleyAI/worktree-term/pull/27",
+            "number": 768,
+            "url": "https://github.com/MotleyAI/slayer/pull/768",
             "state": "MERGED",
             "isDraft": false,
-            "updatedAt": "2026-11-20T10:00:03Z",
+            "updatedAt": "2026-12-15T13:06:29Z",
             "mergeable": "UNKNOWN",
             "reviewDecision": null,
             "headRepository": {
-              "nameWithOwner": "MotleyAI/worktree-term"
+              "nameWithOwner": "anismiles/slayer"
             },
             "repository": {
-              "nameWithOwner": "MotleyAI/worktree-term"
+              "nameWithOwner": "MotleyAI/slayer"
             },
             "commits": {
               "nodes": [
@@ -70,63 +71,28 @@
       "o0": {
         "nodes": []
       },
-      "r1": {
-        "all": {
-          "nodes": [
-            {
-              "number": 19,
-              "url": "https://github.com/MotleyAI/worktree-term/pull/19",
-              "state": "CLOSED",
-              "isDraft": false,
-              "updatedAt": "2026-11-13T12:42:03Z",
-              "mergeable": "CONFLICTING",
-              "reviewDecision": null,
-              "headRepository": {
-                "nameWithOwner": "MotleyAI/worktree-term"
-              },
-              "repository": {
-                "nameWithOwner": "MotleyAI/worktree-term"
-              },
-              "commits": {
-                "nodes": [
-                  {
-                    "commit": {
-                      "statusCheckRollup": {
-                        "state": "FAILURE"
-                      }
-                    }
-                  }
-                ]
-              }
-            }
-          ]
-        },
-        "open": {
-          "nodes": []
-        }
-      },
       "n1": {
         "nodes": [
           {
-            "number": 19,
-            "url": "https://github.com/MotleyAI/worktree-term/pull/19",
-            "state": "CLOSED",
+            "number": 779,
+            "url": "https://github.com/MotleyAI/slayer/pull/779",
+            "state": "MERGED",
             "isDraft": false,
-            "updatedAt": "2026-11-13T12:42:03Z",
-            "mergeable": "CONFLICTING",
+            "updatedAt": "2026-12-16T13:36:46Z",
+            "mergeable": "UNKNOWN",
             "reviewDecision": null,
             "headRepository": {
-              "nameWithOwner": "MotleyAI/worktree-term"
+              "nameWithOwner": "MotleyAI/slayer"
             },
             "repository": {
-              "nameWithOwner": "MotleyAI/worktree-term"
+              "nameWithOwner": "MotleyAI/slayer"
             },
             "commits": {
               "nodes": [
                 {
                   "commit": {
                     "statusCheckRollup": {
-                      "state": "FAILURE"
+                      "state": "SUCCESS"
                     }
                   }
                 }
@@ -138,7 +104,6 @@
       "o1": {
         "nodes": []
       },
-      "r2": null,
       "n2": {
         "nodes": []
       },
@@ -146,6 +111,44 @@
         "nodes": []
       },
       "parent": null
+    },
+    "f0": {
+      "nameWithOwner": "anismiles/slayer",
+      "r0": {
+        "all": {
+          "nodes": [
+            {
+              "number": 768,
+              "url": "https://github.com/MotleyAI/slayer/pull/768",
+              "state": "MERGED",
+              "isDraft": false,
+              "updatedAt": "2026-12-15T13:06:29Z",
+              "mergeable": "UNKNOWN",
+              "reviewDecision": null,
+              "headRepository": {
+                "nameWithOwner": "anismiles/slayer"
+              },
+              "repository": {
+                "nameWithOwner": "MotleyAI/slayer"
+              },
+              "commits": {
+                "nodes": [
+                  {
+                    "commit": {
+                      "statusCheckRollup": {
+                        "state": "SUCCESS"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "open": {
+          "nodes": []
+        }
+      }
     }
   }
 }

@@ -252,6 +252,89 @@ describe('pull request status', () => {
     expect(Date.now() - startedAt).toBeLessThanOrEqual(24_000);
   });
 
+  describe('of branches pushed to forks', () => {
+    /** Adds remote `remote` for `owner/app` on GitHub and a worktree on `branch` tracking it. */
+    const forkWorktree = (remote: string, owner: string, branch: string): void => {
+      git(repo, 'remote', 'add', remote, `https://github.com/${owner}/app.git`);
+      addWorktree(repo, join(host.dir, branch.replaceAll('/', '-')), branch);
+      git(repo, 'config', `branch.${branch}.remote`, remote);
+      git(repo, 'config', `branch.${branch}.merge`, `refs/heads/${branch}`);
+    };
+
+    const byBranch = (prs: readonly PrStatus[]): PrStatus[] => [...prs].sort((a, b) => a.branch.localeCompare(b.branch));
+
+    it("lists a branch's pull request headed by its fork remote's branch beside an origin branch's", async () => {
+      addWorktree(repo, join(host.dir, 'wt'), 'feature/x');
+      forkWorktree('anismiles', 'anismiles', 'anismiles/graphql-parameters');
+      gh.behave({
+        kind: 'answer',
+        prs: {
+          'feature/x': { number: 12 },
+          'anismiles/app:anismiles/graphql-parameters': { number: 768 },
+          'anismiles/graphql-parameters': { number: 3 },
+        },
+      });
+      await start();
+      const client = await host.client();
+      await client.watch(repo);
+      expect(byBranch((await prStatus(client, 0)).prs)).toEqual([openPr('anismiles/graphql-parameters', 768), openPr('feature/x', 12)]);
+      expect(gh.calls()[0]?.forks).toEqual(['anismiles/app']);
+    });
+
+    it('runs gh once per refresh for worktrees pushed to origin and to three forks', async () => {
+      addWorktree(repo, join(host.dir, 'wt'), 'feature/x');
+      for (const n of ['1', '2', '3']) forkWorktree(`fork${n}`, `forker${n}`, `topic${n}`);
+      await start({ WTD_PR_INTERVAL_MS: '1500' });
+      const client = await host.client();
+      await client.watch(repo);
+      await prStatus(client, 0);
+      expect(gh.calls()).toHaveLength(1);
+      expect(gh.calls()[0]?.forks).toEqual(['forker1/app', 'forker2/app', 'forker3/app']);
+      await callsSettle(2, 5000);
+      await sleep(300);
+      expect(gh.calls()).toHaveLength(2);
+    });
+
+    it('lists the other branches and sends no error when GitHub does not resolve a fork', async () => {
+      addWorktree(repo, join(host.dir, 'wt'), 'feature/x');
+      forkWorktree('gone', 'gone', 'lost');
+      forkWorktree('fork', 'forker', 'fix/y');
+      gh.behave({
+        kind: 'answer',
+        prs: { 'feature/x': { number: 12 }, 'forker/app:fix/y': { number: 9 }, 'gone/app:lost': { number: 5 } },
+        unresolved: ['gone/app'],
+      });
+      await start();
+      const client = await host.client();
+      await client.watch(repo);
+      expect(byBranch((await prStatus(client, 0)).prs)).toEqual([openPr('feature/x', 12), openPr('fix/y', 9)]);
+      expect(gh.calls()[0]?.forks).toEqual(['forker/app', 'gone/app']);
+      await sleep(300);
+      expect(typesSince(client, 0)).not.toContain('error');
+    });
+
+    it("keeps the statuses, sending neither prStatus nor error, when GitHub reports an unresolved fork and an error on origin's repository", async () => {
+      addWorktree(repo, join(host.dir, 'wt'), 'feature/x');
+      forkWorktree('gone', 'gone', 'lost');
+      forkWorktree('fork', 'forker', 'fix/y');
+      const prs = { 'feature/x': { number: 12 }, 'forker/app:fix/y': { number: 9 } };
+      gh.behave({ kind: 'answer', prs });
+      await start({ WTD_PR_INTERVAL_MS: '300' });
+      const first = await host.client();
+      await first.watch(repo);
+      expect(byBranch((await prStatus(first, 0)).prs)).toEqual([openPr('feature/x', 12), openPr('fix/y', 9)]);
+      const from = first.mark();
+      gh.behave({ kind: 'answer', prs: {}, unresolved: ['gone/app'], originError: 'Something went wrong while executing your query.' });
+      await callsSettle(gh.calls().length + 2);
+      await sleep(100);
+      expect(typesSince(first, from)).not.toContain('prStatus');
+      expect(typesSince(first, from)).not.toContain('error');
+      const later = await host.client();
+      await later.watch(repo);
+      expect(byBranch((await prStatus(later, 0)).prs)).toEqual([openPr('feature/x', 12), openPr('fix/y', 9)]);
+    });
+  });
+
   it('runs at most 4 gh at a time while a connection watches 10 repos', async () => {
     gh.behave({ kind: 'hang' });
     await start();

@@ -81,6 +81,8 @@ const start = (overrides: Partial<SessionContext> = {}, hosts: readonly SessionH
     presetsEdited: unused,
     editEditor: unused,
     editorEdited: unused,
+    editTabOrder: unused,
+    tabOrderEdited: unused,
     openEditor: unused,
     openRemoteEditor: unused,
     worktreesListed: () => undefined,

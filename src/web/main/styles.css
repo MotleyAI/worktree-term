@@ -890,6 +890,18 @@ dialog.add-repo-dialog {
   cursor: pointer;
 }
 
+.repo-tab[draggable='true'] {
+  cursor: grab;
+}
+
+.repo-tab.drop-before {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.repo-tab.drop-after {
+  box-shadow: inset -2px 0 0 var(--accent);
+}
+
 /* Wide enough that a short label, not the remove button, holds the tab's centre. */
 .repo-tab-label {
   min-width: 4em;

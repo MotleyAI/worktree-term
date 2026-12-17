@@ -20,7 +20,7 @@ export const TID = {
   outdatedUi: 'outdated-ui',
   /** Visible while the WebSocket is closed and the page reconnects. */
   reconnecting: 'reconnecting',
-  /** One per repo group, in the order of each group's first listed member; text starts with that member's label (`<host>:` prefixed for a remote host); `title` = one line per repo of the group, `<host>:<path>` for a remote host's; `aria-selected="true"` when selected. */
+  /** One per repo group, in the shown order: those the hub's tab order names first, in its order, then the rest by each group's first listed member; `draggable="true"` while more than one is shown; while a dragged repo tab is over it, class `drop-before` over its left half or `drop-after` over its right half, on it alone; text starts with that member's label (`<host>:` prefixed for a remote host); `title` = one line per repo of the group, `<host>:<path>` for a remote host's; `aria-selected="true"` when selected. */
   repoTab: 'repo-tab',
   /** Inside the repo tab of a host that is not `connected`: text = the host's status; absent while connected. */
   hostStatus: 'host-status',

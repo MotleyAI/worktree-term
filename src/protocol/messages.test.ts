@@ -299,6 +299,7 @@ describe('request correlation', () => {
     ['browserToHub', { t: 'openEditor', req: 1, host: 0, worktree: WT }],
     ['browserToHub', { t: 'setEditor', req: 1, command: 'kate' }],
     ['browserToHub', { t: 'setEditor', req: 1, command: null }],
+    ['browserToHub', { t: 'setTabOrder', req: 1, order: ['origin:github.com/acme/app'] }],
     ['hubToBrowser', { t: 'hubLogin', req: 1, login: 'https://login.tailscale.com/a/abc123' }],
     ['hubToBrowser', { t: 'hubOpened', req: 1, url: OPENED_URL }],
   ];
@@ -308,6 +309,7 @@ describe('request correlation', () => {
     ['clientToDaemon', { t: 'ack', termId: 1, offset: 0 }],
     ['clientToDaemon', { t: 'setVisible', termIds: [1] }],
     ['clientToDaemon', { t: 'shutdown' }],
+    ['hubToBrowser', { t: 'tabOrder', order: ['origin:github.com/acme/app'] }],
     ['clientToDaemon', hello],
     ['daemonToClient', hello],
   ];
@@ -1485,5 +1487,83 @@ describe('not-a-worktree error code', () => {
     expect(decodes('hubToBrowser', { t: 'error', req: 1, host: 1, code: 'not-a-worktree', message: 'x' })).toBe(true);
     expectRejected('daemonToClient', raw({ t: 'error', req: 1, code: 'not-a-worktree', message: 'x' }));
     expectRejected('hubToBrowser', raw({ t: 'host', host: 1, m: { t: 'error', req: 1, code: 'not-a-worktree', message: 'x' } }));
+  });
+});
+
+describe('tab order messages', () => {
+  type SetTabOrder = Extract<MessageOf<'browserToHub'>, { t: 'setTabOrder' }>;
+  type TabOrder = Extract<MessageOf<'hubToBrowser'>, { t: 'tabOrder' }>;
+  const ORDER = ['origin:github.com/acme/app', 'box:/srv/api'];
+  const SET: SetTabOrder = { t: 'setTabOrder', req: 1, order: ORDER };
+  const SENT: TabOrder = { t: 'tabOrder', order: ORDER };
+  const keys = (n: number): string[] => range(n).map((i) => `origin:example.com/r${String(i)}`);
+  const LONGEST = `${'h'.repeat(64)}:/${'p'.repeat(4095)}`;
+  const NONE: string[] = [];
+
+  it.each([
+    ['setTabOrder', SET, 'browserToHub'],
+    ['setTabOrder with an empty order', { ...SET, order: NONE }, 'browserToHub'],
+    ['tabOrder', SENT, 'hubToBrowser'],
+    ['tabOrder with an empty order', { ...SENT, order: NONE }, 'hubToBrowser'],
+  ] as const)('round-trips a %s', (_name, message, dir) => {
+    expect(decodeMessage(dir, encodeMessage(dir, message))).toEqual(message);
+  });
+
+  it.each([
+    ['1024 keys', keys(1024)],
+    ['a key of 4161 characters', [LONGEST]],
+    ['keys naming no host or origin the protocol knows', ['nohost:/nowhere', 'x']],
+  ])('accepts an order of %s in either message', (_name, order) => {
+    expect(LONGEST).toHaveLength(4161);
+    expect(decodes('browserToHub', { ...SET, order })).toBe(true);
+    expect(decodes('hubToBrowser', { ...SENT, order })).toBe(true);
+  });
+
+  it.each([
+    ['1025 keys', keys(1025)],
+    ['a key listed twice', ['origin:github.com/acme/app', 'origin:github.com/acme/app']],
+    ['an empty key', ['']],
+    ['a key of 4162 characters', ['k'.repeat(4162)]],
+    ['a key that is not a string', [1]],
+    ['a null key', [null]],
+    ['a single key', 'origin:github.com/acme/app'],
+    ['null', null],
+  ])('rejects an order of %s in either message where a valid order decodes', (_name, order) => {
+    expect(decodes('browserToHub', SET)).toBe(true);
+    expect(decodes('hubToBrowser', SENT)).toBe(true);
+    expect(decodes('browserToHub', { ...SET, order })).toBe(false);
+    expect(decodes('hubToBrowser', { ...SENT, order })).toBe(false);
+  });
+
+  it('rejects messages without an order or with an extra field', () => {
+    expect(decodes('browserToHub', without(SET, 'order'))).toBe(false);
+    expect(decodes('hubToBrowser', without(SENT, 'order'))).toBe(false);
+    expect(decodes('browserToHub', { ...SET, to: 0 })).toBe(false);
+    expect(decodes('hubToBrowser', { ...SENT, req: 1 })).toBe(false);
+  });
+
+  it.each([
+    ['1025 keys', keys(1025)],
+    ['a key listed twice', ['a:/x', 'a:/x']],
+    ['an empty key', ['']],
+    ['a key of 4162 characters', ['k'.repeat(4162)]],
+  ] satisfies [string, string[]][])('refuses to encode an order of %s', (_name, order) => {
+    expect(validAlike('browserToHub', SET)).toBe(true);
+    expect(validAlike('hubToBrowser', SENT)).toBe(true);
+    expect(validAlike('browserToHub', { ...SET, order })).toBe(false);
+    expect(validAlike('hubToBrowser', { ...SENT, order })).toBe(false);
+  });
+
+  it('accepts setTabOrder only from the browser and tabOrder only from the hub', () => {
+    expect(decodes('browserToHub', SET)).toBe(true);
+    expect(decodes('hubToBrowser', SENT)).toBe(true);
+    expectRejected('hubToBrowser', raw(SET));
+    expectRejected('clientToDaemon', raw(SET));
+    expectRejected('daemonToClient', raw(SET));
+    expectRejected('browserToHub', raw({ t: 'host', host: 0, m: SET }));
+    expectRejected('browserToHub', raw(SENT));
+    expectRejected('clientToDaemon', raw(SENT));
+    expectRejected('daemonToClient', raw(SENT));
+    expectRejected('hubToBrowser', raw({ t: 'host', host: 0, m: SENT }));
   });
 });

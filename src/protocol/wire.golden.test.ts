@@ -277,6 +277,12 @@ const EDGE_CASES: readonly unknown[] = [
   { t: 'editor', command: 'code "{path}' },
   { t: 'editor', command: 'code \\' },
   { t: 'editor', command: 'e'.repeat(4097) },
+  { t: 'setTabOrder', req: 1 },
+  { t: 'setTabOrder', req: 1, order: ['a:/x', 'a:/x'] },
+  { t: 'setTabOrder', req: 1, order: [''] },
+  { t: 'tabOrder', order: ['k'.repeat(4162)] },
+  { t: 'tabOrder', order: [`${'h'.repeat(64)}:/${'p'.repeat(4095)}`] },
+  { t: 'tabOrder', order: 'a:/x' },
   { t: 'prStatus', repo: REPO, prs: [{ ...openPr, state: 'OPEN' }] },
   { t: 'prStatus', repo: REPO, prs: [{ ...openPr, url: 'javascript:alert(1)' }] },
   { t: 'prStatus', repo: REPO, prs: [openPr, { ...openPr, number: 1 }] },
@@ -413,8 +419,8 @@ describe('wire golden', () => {
     await expect(JSON.stringify(current, null, 2) + '\n').toMatchFileSnapshot('./wire.golden.json');
   });
 
-  it('is blessed for daemon protocol 13 and browser protocol 17', () => {
-    expect(previousSchema.parse(wireJson).protocolVersions).toEqual({ daemon: 13, browser: 17 });
+  it('is blessed for daemon protocol 13 and browser protocol 18', () => {
+    expect(previousSchema.parse(wireJson).protocolVersions).toEqual({ daemon: 13, browser: 18 });
   });
 
   it('records every sample as valid in its own direction', () => {

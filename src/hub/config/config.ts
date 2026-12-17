@@ -7,6 +7,7 @@ import {
   editorCommandSchema,
   memoryLimitsSchema,
   presetSchema,
+  tabOrderSchema,
   type MemoryLimits,
   type Preset,
 } from '../../protocol/index.js';
@@ -50,6 +51,8 @@ export interface HubConfig {
   terminalMemory: MemoryLimits;
   /** The command opening a worktree in an editor. */
   editor: string;
+  /** Repo tab group keys in the order the page shows them first. */
+  tabOrder: string[];
 }
 
 /** An unusable configuration; the message is one line. */
@@ -101,6 +104,7 @@ const configSchema = z
       .optional(),
     terminalMemory: memoryLimitsSchema.optional(),
     editor: editorCommandSchema.optional(),
+    tabOrder: tabOrderSchema.optional(),
   })
   .superRefine((config, ctx) => {
     const terminalMemory = config.terminalMemory ?? {};
@@ -178,6 +182,7 @@ export const parseConfig = (text: string | null, home: string): HubConfig => {
       hosts: [],
       terminalMemory: {},
       editor: DEFAULT_EDITOR,
+      tabOrder: [],
     };
   const result = configSchema.safeParse(parseJson(text));
   if (!result.success) {
@@ -199,6 +204,7 @@ export const parseConfig = (text: string | null, home: string): HubConfig => {
     })),
     terminalMemory: result.data.terminalMemory ?? {},
     editor: result.data.editor ?? DEFAULT_EDITOR,
+    tabOrder: result.data.tabOrder ?? [],
   };
 };
 

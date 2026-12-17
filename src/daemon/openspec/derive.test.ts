@@ -537,6 +537,15 @@ describe('git calls', () => {
     }
   });
 
+  it('fail the derivation when tasks.md cannot be read, keeping its watch targets', async () => {
+    rmSync(join(wt, 'openspec', 'changes', 'archive'), { recursive: true });
+    activeFolder();
+    dir(ACTIVE_PATH, 'tasks.md');
+    const derived = await derive();
+    expect(derived.ok).toBe(false);
+    expect(derived.targets).toContainEqual({ path: join(wt, ACTIVE_PATH), recursive: false });
+  });
+
   it('are not needed for an active change', async () => {
     rmSync(join(wt, 'openspec', 'changes', 'archive'), { recursive: true });
     activeFolder('- [ ] a\n');

@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { inspect } from 'node:util';
 import type { ChangeStatus, Worktree } from '../../protocol/index.js';
 import { findFolders, isDirectory, type Folders } from './folders.js';
 import { changeIdOf } from './id.js';
@@ -139,7 +140,13 @@ export const createDerive =
       targets,
     });
     if (folders.active && folders.archived !== null) return entry('conflict');
-    if (folders.active) return entry('active', await countTasks(join(wt, 'openspec', 'changes', id, 'tasks.md')));
+    if (folders.active) {
+      try {
+        return entry('active', await countTasks(join(wt, 'openspec', 'changes', id, 'tasks.md')));
+      } catch (error) {
+        return { ok: false, error: `cannot read tasks.md: ${error instanceof Error ? error.message : inspect(error)}`, targets };
+      }
+    }
     if (folders.archived === null) return { ok: true, change: null, targets };
     try {
       return entry(await archivedState(gitIn(run, wt, signal), branch, id, folders.archived));

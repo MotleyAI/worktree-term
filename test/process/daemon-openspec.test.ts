@@ -470,7 +470,8 @@ describe('bounds and failures', () => {
     );
     const lived = Date.now() - first.startedAt;
     expect(most).toBeLessThanOrEqual(4);
-    expect(lived).toBeGreaterThanOrEqual(4500);
+    // The shim starts after the daemon's 5 s clock; a loaded runner delays it by up to about 1 s.
+    expect(lived).toBeGreaterThanOrEqual(4000);
     expect(lived).toBeLessThanOrEqual(7500);
     await sleep(500);
     expect(shim.running().length).toBeLessThanOrEqual(4);

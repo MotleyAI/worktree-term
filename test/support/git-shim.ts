@@ -32,6 +32,7 @@ export class GitShim {
     this.behave('pass');
     const script = [
       '#!/bin/sh',
+      'started=$(date +%s%3N)',
       String.raw`printf '%s\0%s\n' "$(pwd -P)" "$(printf '%s\037' "$@")" >> '${this.calls_}'`,
       `mode=$(sed -n 1p '${this.mode}')`,
       `except=$(sed -n 2p '${this.mode}')`,
@@ -39,7 +40,7 @@ export class GitShim {
       '  *" --no-optional-locks "*)',
       '    if [ "$(pwd -P)" != "$except" ]; then',
       '      case "$mode" in',
-      `        hang) echo "$$ $(date +%s%3N)" >> '${this.hung_}'; exec sleep 600 ;;`,
+      `        hang) echo "$$ $started" >> '${this.hung_}'; exec sleep 600 ;;`,
       "        fail) echo 'fatal: scripted failure' >&2; exit 128 ;;",
       '      esac',
       '    fi ;;',

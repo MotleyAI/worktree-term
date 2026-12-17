@@ -102,7 +102,7 @@ icon before `PrIcon`; it is a plain element, not a link, so a click falls throug
 20. A watch that cannot be installed is logged once per repo; the rest keep working (codex).
 21. `git status` output capped; any output, overflow included, means uncommitted (codex).
 22. `tasks.md` streamed in full instead of reading its first 1 MiB (codex).
-23. Protocol spec versions updated to 14 and 18; the daemon spec's stale "`protocol` 6" handshake scenario
+23. Protocol spec versions updated to 14 and 18, then to 14 and 19 once the repo tab order change took browser 18 (user); the daemon spec's stale "`protocol` 6" handshake scenario
     reworded to `DAEMON_PROTOCOL_VERSION` (codex).
 24. Explicit tests for push ref present/absent, deleted branch, non-`origin` push remote, renames, packed refs,
     reftable, linked vs main index/HEAD, archive edits, serialised recomputation, protocol bounds and malformed

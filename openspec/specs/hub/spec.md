@@ -123,7 +123,7 @@ A WebSocket upgrade SHALL be accepted only at `/ws`, with exactly one `Origin` h
 - **THEN** the session is closed
 
 ### Requirement: Browser session handshake
-On an accepted upgrade the hub SHALL send `hello` with `protocol` equal to `BROWSER_PROTOCOL_VERSION`, its package version and its `instance`, then, if the session authenticated with a code, `token{token}`. After the browser's `hello` it SHALL send `presets` with the presets of the session's configuration snapshot, then `editor` with the session's editor command, then `hosts`. A message before the browser's `hello` SHALL get `error{req: null, host: null, code: bad-message}` and close the session; a browser `hello` with another `protocol` SHALL get `error{req: null, host: null, code: version-mismatch}` and close it.
+On an accepted upgrade the hub SHALL send `hello` with `protocol` equal to `BROWSER_PROTOCOL_VERSION`, its package version and its `instance`, then, if the session authenticated with a code, `token{token}`. After the browser's `hello` it SHALL send `presets` with the presets of the session's configuration snapshot, then `editor` with the session's editor command, then `tabOrder` with the tab order of the session's configuration snapshot, then `hosts`. A message before the browser's `hello` SHALL get `error{req: null, host: null, code: bad-message}` and close the session; a browser `hello` with another `protocol` SHALL get `error{req: null, host: null, code: version-mismatch}` and close it.
 
 #### Scenario: Code session receives the token
 - **WHEN** a browser connects with a valid code
@@ -135,7 +135,7 @@ On an accepted upgrade the hub SHALL send `hello` with `protocol` equal to `BROW
 
 #### Scenario: Presets before hosts
 - **WHEN** a browser completes the handshake
-- **THEN** it receives `presets`, then `editor`, and then `hosts`
+- **THEN** it receives `presets`, then `editor`, then `tabOrder`, and then `hosts`
 
 #### Scenario: Message before hello
 - **WHEN** a browser's first message is a `host` envelope
@@ -153,7 +153,7 @@ After the handshake, a message that fails to decode, a second `hello`, or an out
 - **THEN** that session is closed and the other keeps working
 
 ### Requirement: Configuration
-The configuration SHALL be `config.json` holding a JSON object with optional `port` (an integer from 1024 to 65535, default 7417), optional `repos` (at most 256 paths, each absolute or starting with `~/`, which is expanded against the home directory without resolving symbolic links), optional `roots` (1 to 32 discovery roots, each an absolute path, `~`, or `~/` followed by at least one character; default `["~"]`; never expanded by the hub), optional `presets` (1 to 64 objects `{name, command, memory}`, `memory` optional, each name 1–64 characters with at least one non-whitespace character and unique by exact comparison, each `command` null or 1–4096 characters, each `memory` memory limits as the protocol states), optional `terminalMemory` (memory limits), optional `editor` (an editor command as the protocol states; default `kate`) and optional `hosts` (at most 63 objects `{name, ssh, port, repos, roots}`, `port`, `repos` and `roots` optional). A host's `name` SHALL be 1–64 characters from `[A-Za-z0-9._-]`, unique among hosts; its `ssh` alias SHALL be 1–255 characters without whitespace or control characters and SHALL NOT start with `-`; its `port` SHALL be an integer from 1024 to 65535, unique among hosts and different from the hub's `port` (its default included); its `repos` SHALL be at most 256 absolute paths; its `roots` SHALL follow the rules and default of the top-level `roots`. The top-level `repos` and `roots` SHALL belong to the local host. Any other key, in the object, in a preset, in memory limits or in a host, SHALL make it invalid. A preset's **effective limits** SHALL be `terminalMemory` with each key the preset's `memory` holds replaced by its value; effective limits whose `high` exceeds their `max`, both being sizes without `%`, SHALL make the configuration invalid, naming the preset. Without `presets` the presets SHALL be exactly `[{name: "shell", command: null}, {name: "claude", command: "claude"}, {name: "codex", command: "codex"}]`; with it, exactly the listed presets in their order. A missing file SHALL mean the defaults; the hub SHALL create it only to record a repo, preset or editor edit from the page. An invalid configuration at start SHALL fail the start with one line naming the file and the first problem. Each new browser session SHALL use a snapshot of the configuration read when it starts; if that read is invalid, the session SHALL receive `error{req: null, host: null, code: internal}` naming the problem and use the last valid configuration. A changed port SHALL take effect only when the hub restarts.
+The configuration SHALL be `config.json` holding a JSON object with optional `port` (an integer from 1024 to 65535, default 7417), optional `repos` (at most 256 paths, each absolute or starting with `~/`, which is expanded against the home directory without resolving symbolic links), optional `roots` (1 to 32 discovery roots, each an absolute path, `~`, or `~/` followed by at least one character; default `["~"]`; never expanded by the hub), optional `presets` (1 to 64 objects `{name, command, memory}`, `memory` optional, each name 1–64 characters with at least one non-whitespace character and unique by exact comparison, each `command` null or 1–4096 characters, each `memory` memory limits as the protocol states), optional `terminalMemory` (memory limits), optional `editor` (an editor command as the protocol states; default `kate`), optional `tabOrder` (at most 1024 distinct tab keys as the protocol states; default empty) and optional `hosts` (at most 63 objects `{name, ssh, port, repos, roots}`, `port`, `repos` and `roots` optional). A host's `name` SHALL be 1–64 characters from `[A-Za-z0-9._-]`, unique among hosts; its `ssh` alias SHALL be 1–255 characters without whitespace or control characters and SHALL NOT start with `-`; its `port` SHALL be an integer from 1024 to 65535, unique among hosts and different from the hub's `port` (its default included); its `repos` SHALL be at most 256 absolute paths; its `roots` SHALL follow the rules and default of the top-level `roots`. The top-level `repos` and `roots` SHALL belong to the local host. Any other key, in the object, in a preset, in memory limits or in a host, SHALL make it invalid. A preset's **effective limits** SHALL be `terminalMemory` with each key the preset's `memory` holds replaced by its value; effective limits whose `high` exceeds their `max`, both being sizes without `%`, SHALL make the configuration invalid, naming the preset. Without `presets` the presets SHALL be exactly `[{name: "shell", command: null}, {name: "claude", command: "claude"}, {name: "codex", command: "codex"}]`; with it, exactly the listed presets in their order. A missing file SHALL mean the defaults; the hub SHALL create it only to record a repo, preset, editor or tab order edit from the page. An invalid configuration at start SHALL fail the start with one line naming the file and the first problem. Each new browser session SHALL use a snapshot of the configuration read when it starts; if that read is invalid, the session SHALL receive `error{req: null, host: null, code: internal}` naming the problem and use the last valid configuration. A changed port SHALL take effect only when the hub restarts.
 
 #### Scenario: Defaults without a file
 - **WHEN** no `config.json` exists and the hub starts
@@ -222,6 +222,22 @@ The configuration SHALL be `config.json` holding a JSON object with optional `po
 #### Scenario: Percent and size not compared
 - **WHEN** a preset's effective limits are `{high: "50%", max: "16G"}`
 - **THEN** the hub starts
+
+#### Scenario: Configured tab order
+- **WHEN** `config.json` holds `tabOrder` [`origin:github.com/acme/app`, `box:/srv/api`]
+- **THEN** sessions receive `tabOrder` with exactly those keys in that order
+
+#### Scenario: No tab order by default
+- **WHEN** `config.json` has no `tabOrder`
+- **THEN** sessions receive `tabOrder` with an empty `order`
+
+#### Scenario: Invalid tab order refused
+- **WHEN** `config.json` holds a `tabOrder` that is not a list, lists a key twice, holds an empty key, a key that is not a string or a key of 4162 characters, or holds 1025 keys
+- **THEN** the start fails with a line naming the file and `tabOrder`
+
+#### Scenario: Unknown keys accepted in the tab order
+- **WHEN** `config.json` holds `tabOrder` [`origin:example.com/gone`, `nohost:/nowhere`] and lists no such repo or host
+- **THEN** the hub starts and sessions receive both keys
 
 ### Requirement: Daemon links and host status
 For each session the hub SHALL hold one link per host of its configuration snapshot: index 0 the local host, `remote` false, named by the host name truncated to 64 characters (`local` when empty); then each configured remote host in configuration order at indices 1 and up, `remote` true, named by its configured `name`. The local link SHALL dial this host's daemon, starting it when absent. A remote link SHALL run the SSH command for the host's alias with the remote command `"$HOME/.local/bin/wtd" connect` and exchange stream frames over that process's standard input and output exactly as over the daemon socket. Every link SHALL exchange `hello`. A daemon `hello` with the same `protocol` SHALL make the host `connected` with its `daemonVersion` and `instance`; another `protocol` SHALL make it `outdated` with its `daemonVersion` and `instance`, keeping the link open. A failed dial or a lost link SHALL make the host `reconnecting` and retry after 250 ms, doubling up to 5 s; after 3 consecutive failures it SHALL be `down` while retrying continues. A remote link SHALL be lost when its SSH process exits or its standard output ends. A host's `reason` SHALL name the cause of the latest failure while it is `reconnecting` or `down`, and be null otherwise: for a remote host, the last non-empty line the SSH process wrote to standard error, taken from a tail of at most 4 KiB with control characters removed and cut to 1024 characters, or else the process's exit status; for the local host, the dial error. Closing a remote link SHALL end its SSH process's standard input and terminate that process if it has not exited 1 s later, and SHALL signal no other process. Every change of a host entry SHALL be sent to the session as `hosts`.
@@ -395,7 +411,7 @@ When a session's WebSocket closes, the hub SHALL close that session's links and 
 - **THEN** it is removed from `config.json` and the browser receives `done`
 
 ### Requirement: Configuration edits
-A configuration edit — a repo edit, a preset edit, an editor edit or a host port assignment — SHALL read the current `config.json` (an absent file read as `{}`), change only the edited value — for a repo edit the `repos` of the edited host, the top-level `repos` for the local host, otherwise those of the host entry with the session's host name; for a preset edit the top-level `presets`, starting from the default presets when the file has none; for an editor edit the top-level `editor`, which a reset removes; for a port assignment the `port` of the named host entry — keeping every other value as written, and replace the file atomically with an owner-only file holding the result as JSON indented by 2 spaces. It SHALL fail with `error{code: internal}` naming the problem when the current file is invalid, no longer lists the host of a repo edit, the result would hold more than 256 repos for the host, or a preset edit is refused. If the file changed between the read and the replacement, the edit SHALL start over from the changed file, recomputing its result, at most 3 times in all, and then fail with `error{code: internal}`. Edits of every kind SHALL be applied one at a time. After a repo edit, every open session whose snapshot lists that host SHALL have the host's repos replaced by those of the edited file, `~/` expanded, and receive `hosts`; after a preset edit that changed the file, every open session SHALL receive `presets` with the edited presets; after an editor edit that changed the file, every open session SHALL have its editor command replaced by the edited one and receive `editor`; nothing else in any session's snapshot SHALL change.
+A configuration edit — a repo edit, a preset edit, an editor edit, a tab order edit or a host port assignment — SHALL read the current `config.json` (an absent file read as `{}`), change only the edited value — for a repo edit the `repos` of the edited host, the top-level `repos` for the local host, otherwise those of the host entry with the session's host name; for a preset edit the top-level `presets`, starting from the default presets when the file has none; for an editor edit the top-level `editor`, which a reset removes; for a tab order edit the top-level `tabOrder`, which an empty order removes; for a port assignment the `port` of the named host entry — keeping every other value as written, and replace the file atomically with an owner-only file holding the result as JSON indented by 2 spaces. It SHALL fail with `error{code: internal}` naming the problem when the current file is invalid, no longer lists the host of a repo edit, the result would hold more than 256 repos for the host, or a preset edit is refused. If the file changed between the read and the replacement, the edit SHALL start over from the changed file, recomputing its result, at most 3 times in all, and then fail with `error{code: internal}`. Edits of every kind SHALL be applied one at a time. After a repo edit, every open session whose snapshot lists that host SHALL have the host's repos replaced by those of the edited file, `~/` expanded, and receive `hosts`; after a preset edit that changed the file, every open session SHALL receive `presets` with the edited presets; after an editor edit that changed the file, every open session SHALL have its editor command replaced by the edited one and receive `editor`; after a tab order edit that changed the file, every open session SHALL have its tab order replaced by the edited one and receive `tabOrder`; nothing else in any session's snapshot SHALL change.
 
 #### Scenario: Other entries kept as written
 - **WHEN** `config.json` lists `~/a` for the local host and a repo is added for it
@@ -424,6 +440,14 @@ A configuration edit — a repo edit, a preset edit, an editor edit or a host po
 #### Scenario: Editor reset removes the key
 - **WHEN** `config.json` holds `editor`, `repos` and `presets` and a session resets the editor command
 - **THEN** the file no longer holds `editor`, and `repos` and `presets` are unchanged as written
+
+#### Scenario: Tab order edit keeps other keys
+- **WHEN** `config.json` holds `repos` with `~/a`, `presets` and `editor`, and a session sets a tab order
+- **THEN** the file holds that `tabOrder`, and `repos`, `presets` and `editor` are unchanged as written
+
+#### Scenario: Tab order and preset edits do not lose each other
+- **WHEN** a tab order is set and a preset removed at the same time
+- **THEN** the file holds both changes
 
 ### Requirement: Editing presets
 `addPreset{req, preset}` SHALL append the preset to the presets, `removePreset{req, name}` SHALL remove the preset of exactly that name and `movePreset{req, name, to}` SHALL move the preset of exactly that name to position `to`, or to the last position when `to` is beyond it, each as a configuration edit. The requester SHALL receive `done`, and only then every open session `presets`. `addPreset` SHALL be refused with `error{req, host: null, code: internal}` naming the reason when a preset of that name exists or there would be more than 64 presets; `removePreset` SHALL be refused that way when it would remove the last preset. A `removePreset` or `movePreset` naming no preset, and a `movePreset` to the preset's own position, SHALL answer `done`, leave the file unchanged and send no `presets`.
@@ -757,3 +781,34 @@ The hub SHALL keep the mounts of remote worktrees as its own, shared by every se
 #### Scenario: Stale mounts cleaned at start
 - **WHEN** a hub that held a mount was killed and a new hub starts
 - **THEN** the new hub unmounts it and its mount directory holds no leftover directories
+
+### Requirement: Editing the tab order
+`setTabOrder{req, order}` SHALL replace the tab order with `order` exactly as given, as a configuration edit. The hub SHALL NOT interpret the keys: a key naming no host, repo or origin the hub knows SHALL be stored like any other. The requester SHALL receive `done`, and only then every open session `tabOrder` with the stored order. An `order` equal to the current tab order SHALL answer `done`, leave the file unchanged and send no `tabOrder`. A failed edit SHALL answer `error{req, host: null, code: internal}` naming the problem.
+
+#### Scenario: Tab order set
+- **WHEN** `config.json` has no `tabOrder`, two sessions are open and one sends `setTabOrder` with `order` [`origin:github.com/acme/api`, `origin:github.com/acme/app`]
+- **THEN** the requester receives `done`, both sessions then receive `tabOrder` with those keys in that order, and `config.json` lists them in that order under `tabOrder`
+
+#### Scenario: Tab order replaced whole
+- **WHEN** `config.json` holds `tabOrder` [`a:/x`, `b:/y`, `c:/z`] and a session sends `setTabOrder` with `order` [`c:/z`, `a:/x`]
+- **THEN** `config.json` holds `tabOrder` [`c:/z`, `a:/x`], and every open session receives exactly that order
+
+#### Scenario: Same order changes nothing
+- **WHEN** a session sends `setTabOrder` with the order `config.json` already holds, or with an empty `order` while `config.json` has no `tabOrder`
+- **THEN** it receives `done`, no session receives `tabOrder`, and the file is unchanged, or still absent
+
+#### Scenario: Empty order removes the key
+- **WHEN** `config.json` holds `tabOrder` and `repos`, and a session sends `setTabOrder` with an empty `order`
+- **THEN** the file no longer holds `tabOrder`, `repos` is unchanged as written, and every open session receives `tabOrder` with an empty `order`
+
+#### Scenario: Unknown keys stored
+- **WHEN** a session sends `setTabOrder` with a key naming no repo of any host
+- **THEN** it receives `done` and `config.json` lists that key
+
+#### Scenario: Invalid file not overwritten by a tab order
+- **WHEN** `config.json` is invalid and a session sends `setTabOrder`
+- **THEN** it receives `error` with code `internal` naming the problem, no session receives `tabOrder`, and the file is unchanged
+
+#### Scenario: New session gets the stored order
+- **WHEN** a session has set a tab order and a new session then starts
+- **THEN** the new session's `tabOrder` holds that order

@@ -23,6 +23,7 @@ flowchart TD
     daemon__terminals["Terminals"]
     daemon__state["State"]
     daemon__prs["PRs"]
+    daemon__openspec["OpenSpec"]
     daemon__server["Server"]
     daemon__main["Main"]
   end
@@ -39,9 +40,10 @@ flowchart TD
   daemon__server --> daemon__terminals
   daemon__server --> daemon__state
   daemon__main --> daemon__prs
+  daemon__main --> daemon__openspec
   cli --> daemon__main
   classDef leaf fill:none;
-  class protocol,platform__files,platform__memory,platform__scopes,daemon__worktrees,daemon__terminals,daemon__state,daemon__prs,daemon__server,daemon__main,cli leaf;
+  class protocol,platform__files,platform__memory,platform__scopes,daemon__worktrees,daemon__terminals,daemon__state,daemon__prs,daemon__openspec,daemon__server,daemon__main,cli leaf;
 ```
 <!-- /likec4:daemon -->
 

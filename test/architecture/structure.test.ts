@@ -32,6 +32,7 @@ describe('model', () => {
       ['daemon.terminals', 'src/daemon/terminals', true],
       ['daemon.state', 'src/daemon/state', true],
       ['daemon.prs', 'src/daemon/prs', true],
+      ['daemon.openspec', 'src/daemon/openspec', true],
       ['daemon.server', 'src/daemon/server', true],
       ['daemon.main', 'src/daemon/main', true],
       ['hub.server', 'src/hub/server', true],
@@ -52,7 +53,7 @@ describe('model', () => {
     expect(model.arrows).toContainEqual({ from: 'daemon', to: 'protocol' });
     expect(model.arrows).toContainEqual({ from: 'platform.install', to: 'platform.dialer' });
     expect(model.arrows).toContainEqual({ from: 'daemon.main', to: 'platform.memory' });
-    expect(model.arrows).toHaveLength(47);
+    expect(model.arrows).toHaveLength(48);
   });
 });
 

@@ -1,5 +1,13 @@
 import type { Socket } from 'node:net';
-import { FLOW_HIGH, DAEMON_PROTOCOL_VERSION, type Layout, type PrStatus, type Terminal, type Worktree } from '../../protocol/index.js';
+import {
+  FLOW_HIGH,
+  DAEMON_PROTOCOL_VERSION,
+  type ChangeStatus,
+  type Layout,
+  type PrStatus,
+  type Terminal,
+  type Worktree,
+} from '../../protocol/index.js';
 import { pruneLayout, type StateStore } from '../state/index.js';
 import {
   SpawnError,
@@ -45,6 +53,7 @@ class RequestError extends Error {
 interface RepoEntry {
   watch: WorktreeWatch;
   prs: PrWatch;
+  changes: ChangeWatch;
   watchers: Set<Peer>;
 }
 
@@ -94,9 +103,24 @@ export interface PrStatuses {
   close: () => Promise<void>;
 }
 
-/** What the daemon composes: worktree watching and listing, discovery, pull request statuses, and terminals. */
+/** One repo's OpenSpec change status computations. */
+export interface ChangeWatch {
+  update: (worktrees: readonly Worktree[]) => void;
+  close: () => void;
+}
+
+/** OpenSpec change statuses per repo, recomputed while watched. */
+export interface ChangeStatuses {
+  watch: (repo: string, worktrees: readonly Worktree[], changed: (changes: ChangeStatus[]) => void) => ChangeWatch;
+  /** The last statuses sent, or null before them. */
+  cached: (repo: string) => ChangeStatus[] | null;
+  close: () => Promise<void>;
+}
+
+/** What the daemon composes: worktree watching and listing, discovery, pull request and change statuses, and terminals. */
 export interface DaemonServices {
   prs: PrStatuses;
+  changes: ChangeStatuses;
   watchWorktrees: typeof watchWorktrees;
   listWorktrees: typeof listWorktrees;
   discoverRepos: typeof discoverRepos;
@@ -160,19 +184,21 @@ export class Daemon {
   }
 
   /**
-   * Refuses further requests, stops pull request refreshes, lets terminal and watch starts in flight
-   * finish, closes every terminal and watch, waits until each terminal is reaped, every refresh ended and
-   * state is written, then ends every connection.
+   * Refuses further requests, stops pull request refreshes and change computations, lets terminal and watch
+   * starts in flight finish, closes every terminal and watch, waits until each terminal is reaped, every
+   * refresh and computation ended and state is written, then ends every connection.
    */
   async shutdown(): Promise<void> {
     this.stopping = true;
     const prsClosed = this.options.services.prs.close();
+    const changesClosed = this.options.services.changes.close();
     await Promise.allSettled([...this.starting.values(), ...this.spawns]);
     for (const term of this.terminals.values()) this.closeTerminal(term);
     for (const entry of this.repos.values()) this.closeEntry(entry);
     this.repos.clear();
     while (this.reaping.size > 0) await Promise.all(this.reaping); // NOSONAR(S9382) — re-checks for closes started meanwhile
     await prsClosed;
+    await changesClosed;
     await this.options.store.flush();
     for (const peer of this.peers) peer.end();
   }
@@ -348,6 +374,8 @@ export class Daemon {
     });
     const prs = this.options.services.prs.cached(repo);
     if (prs !== null) peer.send({ t: 'prStatus', repo, prs });
+    const changes = this.options.services.changes.cached(repo);
+    if (changes !== null) peer.send({ t: 'changeStatus', repo, changes });
   }
 
   /** The repo's shared watch, started once however many connections ask at the same time. */
@@ -367,6 +395,7 @@ export class Daemon {
         changed: (worktrees) => {
           this.broadcast(repo, { t: 'worktreesChanged', repo, worktrees });
           this.repos.get(repo)?.prs.update(worktrees);
+          this.repos.get(repo)?.changes.update(worktrees);
           void this.prune(repo);
         },
         failed: (error) => {
@@ -380,7 +409,10 @@ export class Daemon {
     const prs = this.options.services.prs.watch(repo, watch.worktrees, (statuses) => {
       this.broadcast(repo, { t: 'prStatus', repo, prs: statuses });
     });
-    const entry: RepoEntry = { watch, prs, watchers: new Set() };
+    const changes = this.options.services.changes.watch(repo, watch.worktrees, (statuses) => {
+      this.broadcast(repo, { t: 'changeStatus', repo, changes: statuses });
+    });
+    const entry: RepoEntry = { watch, prs, changes, watchers: new Set() };
     this.repos.set(repo, entry);
     void this.prune(repo);
     return entry;
@@ -395,6 +427,7 @@ export class Daemon {
   private closeEntry(entry: RepoEntry): void {
     entry.watch.close();
     entry.prs.close();
+    entry.changes.close();
   }
 
   private watchFailed(repo: string, error: Error): void {
@@ -405,6 +438,7 @@ export class Daemon {
       this.unsubscribe(peer, repo);
     }
     this.repos.get(repo)?.prs.close();
+    this.repos.get(repo)?.changes.close();
     this.repos.delete(repo);
   }
 

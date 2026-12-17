@@ -22,8 +22,8 @@ describe('shared constants', () => {
       ACK_EVERY,
       LAG_EVICT_MS,
     }).toEqual({
-      DAEMON_PROTOCOL_VERSION: 13,
-      BROWSER_PROTOCOL_VERSION: 18,
+      DAEMON_PROTOCOL_VERSION: 14,
+      BROWSER_PROTOCOL_VERSION: 19,
       MAX_FRAME: 16 * 1024 * 1024,
       MAX_INPUT: 64 * 1024,
       FLOW_HIGH: 512 * 1024,
@@ -33,7 +33,7 @@ describe('shared constants', () => {
     });
   });
 
-  it('raise the daemon link to 13 and the browser link to 18', () => {
-    expect({ DAEMON_PROTOCOL_VERSION, BROWSER_PROTOCOL_VERSION }).toEqual({ DAEMON_PROTOCOL_VERSION: 13, BROWSER_PROTOCOL_VERSION: 18 });
+  it('raise the daemon link to 14 and the browser link to 19', () => {
+    expect({ DAEMON_PROTOCOL_VERSION, BROWSER_PROTOCOL_VERSION }).toEqual({ DAEMON_PROTOCOL_VERSION: 14, BROWSER_PROTOCOL_VERSION: 19 });
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { HostEntry, Layout, PrStatus, Preset, Terminal, Worktree } from '../../protocol/index.js';
+import type { ChangeStatus, HostEntry, Layout, PrStatus, Preset, Terminal, Worktree } from '../../protocol/index.js';
 import { HubStore, repoKey } from './store.js';
 
 const REPO = '/r/app';
@@ -373,6 +373,83 @@ describe('HubStore pull request statuses', () => {
     store.apply(0, prStatus([PR]));
     store.clearHost(0);
     store.apply(0, prStatus([PR]));
+    expect(store.repo(0, REPO)).toBeNull();
+  });
+});
+
+describe('HubStore change statuses', () => {
+  const CHANGE: ChangeStatus = { worktree: WT, id: 'dev-1-foo', state: 'active', tasks: { done: 7, total: 9 } };
+  const changeStatus = (changes: ChangeStatus[], repo = REPO) => ({ t: 'changeStatus', repo, changes }) as const;
+
+  it('has none before a changeStatus', () => {
+    expect(watched().repo(0, REPO)?.changes).toEqual([]);
+  });
+
+  it('keeps the latest changeStatus of a repo', () => {
+    const store = watched();
+    store.apply(0, changeStatus([CHANGE]));
+    expect(store.repo(0, REPO)?.changes).toEqual([CHANGE]);
+    store.apply(0, changeStatus([{ ...CHANGE, state: 'archived', tasks: null }]));
+    expect(store.repo(0, REPO)?.changes).toEqual([{ ...CHANGE, state: 'archived', tasks: null }]);
+    store.apply(0, changeStatus([]));
+    expect(store.repo(0, REPO)?.changes).toEqual([]);
+  });
+
+  it('keeps statuses through worktree and pull request changes and resets them on repoState', () => {
+    const store = watched();
+    store.apply(0, changeStatus([CHANGE]));
+    store.apply(0, { t: 'worktreesChanged', repo: REPO, worktrees: [worktree(REPO)] });
+    store.apply(0, { t: 'prStatus', repo: REPO, prs: [] });
+    expect(store.repo(0, REPO)?.changes).toEqual([CHANGE]);
+    store.apply(0, { t: 'repoState', repo: REPO, origin: null, worktrees: [worktree(REPO)], terminals: [], checked: [], layouts: [] });
+    expect(store.repo(0, REPO)?.changes).toEqual([]);
+  });
+
+  it('keeps pull request statuses through a changeStatus', () => {
+    const store = watched();
+    const pr: PrStatus = {
+      branch: 'b',
+      number: 1,
+      url: 'https://github.com/acme/app/pull/1',
+      state: 'open',
+      checks: 'none',
+      conflicts: false,
+      review: null,
+    };
+    store.apply(0, { t: 'prStatus', repo: REPO, prs: [pr] });
+    store.apply(0, changeStatus([CHANGE]));
+    expect(store.repo(0, REPO)?.prs).toEqual([pr]);
+  });
+
+  it('keeps statuses per host', () => {
+    const store = watched();
+    store.apply(1, { t: 'repoState', repo: REPO, origin: null, worktrees: [], terminals: [], checked: [], layouts: [] });
+    store.apply(1, changeStatus([CHANGE]));
+    expect(store.repo(0, REPO)?.changes).toEqual([]);
+    expect(store.repo(1, REPO)?.changes).toEqual([CHANGE]);
+  });
+
+  it('ignores a changeStatus for a repo it does not hold', () => {
+    const store = watched();
+    store.apply(0, changeStatus([CHANGE], '/r/other'));
+    store.apply(1, changeStatus([CHANGE]));
+    expect(store.repo(0, '/r/other')).toBeNull();
+    expect(store.repo(1, REPO)).toBeNull();
+  });
+
+  it('forgets statuses with a dropped repo and ignores later ones for it', () => {
+    const store = watched();
+    store.apply(0, changeStatus([CHANGE]));
+    store.dropRepo(0, REPO);
+    store.apply(0, changeStatus([CHANGE]));
+    expect(store.repo(0, REPO)).toBeNull();
+  });
+
+  it('forgets statuses with a cleared host and ignores later ones for it', () => {
+    const store = watched();
+    store.apply(0, changeStatus([CHANGE]));
+    store.clearHost(0);
+    store.apply(0, changeStatus([CHANGE]));
     expect(store.repo(0, REPO)).toBeNull();
   });
 });

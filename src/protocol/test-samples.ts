@@ -1,6 +1,6 @@
-import type { Direction, Layout, MessageOf, PrStatus, Terminal, Worktree } from './index.js';
+import type { ChangeStatus, Direction, Layout, MessageOf, PrStatus, Terminal, Worktree } from './index.js';
 
-export type { Layout, PrStatus, Terminal, Worktree };
+export type { ChangeStatus, Layout, PrStatus, Terminal, Worktree };
 export type Pane = Layout['tabs'][number]['root'];
 export type HostEntry = Extract<MessageOf<'hubToBrowser'>, { t: 'hosts' }>['hosts'][number];
 
@@ -76,6 +76,10 @@ export const mergedPr: PrStatus = {
   conflicts: false,
   review: null,
 };
+
+export const activeChange: ChangeStatus = { worktree: '/r/a', id: 'dev-1-foo', state: 'active', tasks: { done: 7, total: 9 } };
+
+export const unpushedChange: ChangeStatus = { worktree: '/r/b', id: 'dev-2-bar', state: 'unpushed', tasks: null };
 
 export const layout: Layout = {
   tabs: [
@@ -279,6 +283,8 @@ export const daemonToClientSamples: MessageOf<'daemonToClient'>[] = [
   },
   { t: 'prStatus', repo: REPO, prs: [openPr, mergedPr] },
   { t: 'prStatus', repo: REPO, prs: [] },
+  { t: 'changeStatus', repo: REPO, changes: [activeChange, unpushedChange] },
+  { t: 'changeStatus', repo: REPO, changes: [] },
   {
     t: 'repoState',
     repo: REPO,
@@ -425,6 +431,7 @@ export const MESSAGE_TYPES: Readonly<Record<Direction, readonly string[]>> = {
     'reposDiscovered',
     'worktreeAtRisk',
     'prStatus',
+    'changeStatus',
   ],
   browserToHub: [
     'hello',

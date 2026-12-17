@@ -529,6 +529,7 @@ export class HubClient {
         break;
       case 'worktreesChanged':
       case 'prStatus':
+      case 'changeStatus':
       case 'detached':
       case 'activity':
       case 'checkedChanged':

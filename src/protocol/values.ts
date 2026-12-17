@@ -60,6 +60,12 @@ export const loginUrl = z.string().max(1024).startsWith('https://login.tailscale
 export const prState = z.enum(['open', 'draft', 'merged', 'closed']);
 export const prChecks = z.enum(['passing', 'failing', 'pending', 'none']);
 export const prReview = z.enum(['approved', 'changes-requested', 'review-required']);
+/** An OpenSpec change id. */
+export const changeId = z
+  .string()
+  .max(255)
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+export const changeState = z.enum(['active', 'uncommitted', 'unpushed', 'archived', 'conflict']);
 export const errorCode = z.enum([
   'bad-message',
   'unknown-host',

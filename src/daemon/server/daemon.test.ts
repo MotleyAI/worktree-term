@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DaemonClient } from '../../../test/support/daemon-client.js';
 import { sleep } from '../../../test/support/daemon-host.js';
 import { writeFileAtomic } from '../../platform/files/index.js';
-import type { Layout, PrStatus, Worktree } from '../../protocol/index.js';
+import type { ChangeStatus, Layout, PrStatus, Worktree } from '../../protocol/index.js';
 import { StateStore } from '../state/index.js';
 import { SpawnError, TerminalProcess, type TerminalEvents, type TerminalLauncher, type TerminalSpec } from '../terminals/index.js';
 import { NotARepoError, type WorktreeHandlers, type WorktreeRisks, type WorktreeWatch } from '../worktrees/index.js';
@@ -26,6 +26,14 @@ interface FakePrWatch {
   repo: string;
   worktrees: readonly Worktree[];
   changed: (prs: PrStatus[]) => void;
+  updates: (readonly Worktree[])[];
+  closed: boolean;
+}
+
+interface FakeChangeWatch {
+  repo: string;
+  worktrees: readonly Worktree[];
+  changed: (changes: ChangeStatus[]) => void;
   updates: (readonly Worktree[])[];
   closed: boolean;
 }
@@ -61,6 +69,12 @@ let prCache: Map<string, PrStatus[]>;
 /** What closing pull requests waits for. */
 let prsClosed: Promise<void>;
 let prsCloses: number;
+let changeWatches: FakeChangeWatch[];
+/** Change statuses the fake keeps per repo. */
+let changeCache: Map<string, ChangeStatus[]>;
+/** What closing change statuses waits for. */
+let changesClosed: Promise<void>;
+let changesCloses: number;
 /** What starting a repo watch and reading a repo's origin fail with, if anything. */
 let watchError: Error | null;
 let originError: Error | null;
@@ -81,8 +95,31 @@ beforeEach(async () => {
   prCache = new Map();
   prsClosed = Promise.resolve();
   prsCloses = 0;
+  changeWatches = [];
+  changeCache = new Map();
+  changesClosed = Promise.resolve();
+  changesCloses = 0;
   watchError = null;
   originError = null;
+  const changes: DaemonServices['changes'] = {
+    watch: (repo, list, changed) => {
+      const watch: FakeChangeWatch = { repo, worktrees: list, changed, updates: [], closed: false };
+      changeWatches.push(watch);
+      return {
+        update: (next) => {
+          watch.updates.push(next);
+        },
+        close: () => {
+          watch.closed = true;
+        },
+      };
+    },
+    cached: (repo) => changeCache.get(repo) ?? null,
+    close: () => {
+      changesCloses++;
+      return changesClosed;
+    },
+  };
   const prs: DaemonServices['prs'] = {
     watch: (repo, list, changed) => {
       const watch: FakePrWatch = { repo, worktrees: list, changed, updates: [], closed: false };
@@ -104,6 +141,7 @@ beforeEach(async () => {
   };
   const services: DaemonServices = {
     prs,
+    changes,
     watchWorktrees: async (_repo, handlers) => {
       if (watchError !== null) throw watchError;
       watchHandlers.push(handlers);
@@ -786,6 +824,119 @@ describe('pull request status', () => {
     const stopping = daemon.shutdown().then(() => (stopped = true));
     await vi.waitFor(() => {
       expect(prsCloses).toBe(1);
+    });
+    await sleep(50);
+    expect(stopped).toBe(false);
+    release();
+    await stopping;
+    expect(stopped).toBe(true);
+  });
+});
+
+describe('OpenSpec change status', () => {
+  const CHANGE: ChangeStatus = { worktree: WT, id: 'dev-1-feat', state: 'active', tasks: { done: 7, total: 9 } };
+  const PR: PrStatus = {
+    branch: 'feat',
+    number: 12,
+    url: 'https://github.com/acme/app/pull/12',
+    state: 'open',
+    checks: 'passing',
+    conflicts: false,
+    review: null,
+  };
+
+  it('starts one change watch with the repo watch, with its worktrees', async () => {
+    await (await connected()).watch(REPO);
+    await (await connected()).watch(REPO);
+    expect(changeWatches.map((w) => [w.repo, w.worktrees])).toEqual([[REPO, worktrees]]);
+  });
+
+  it('sends kept statuses after repoState and before done', async () => {
+    changeCache.set(REPO, [CHANGE]);
+    const client = await connected();
+    const from = client.mark();
+    await client.watch(REPO);
+    expect(client.messages.slice(from).map((m) => m.t)).toEqual(['repoState', 'changeStatus', 'done']);
+    expect(await client.waitFor('changeStatus', () => true, { from })).toEqual({ t: 'changeStatus', repo: REPO, changes: [CHANGE] });
+  });
+
+  it('sends kept pull request and change statuses both before done', async () => {
+    changeCache.set(REPO, [CHANGE]);
+    prCache.set(REPO, [PR]);
+    const client = await connected();
+    const from = client.mark();
+    await client.watch(REPO);
+    const types = client.messages.slice(from).map((m) => m.t);
+    expect(types[0]).toBe('repoState');
+    expect(types.at(-1)).toBe('done');
+    expect([...types].sort()).toEqual(['changeStatus', 'done', 'prStatus', 'repoState']);
+  });
+
+  it('sends kept empty statuses too, and none when nothing is kept', async () => {
+    const client = await connected();
+    let from = client.mark();
+    await client.watch(REPO);
+    expect(client.messages.slice(from).map((m) => m.t)).toEqual(['repoState', 'done']);
+    changeCache.set(REPO, []);
+    from = client.mark();
+    await client.watch(REPO);
+    expect(client.messages.slice(from).map((m) => m.t)).toEqual(['repoState', 'changeStatus', 'done']);
+  });
+
+  it('sends changed statuses to every watcher of the repo', async () => {
+    const a = await connected();
+    const b = await connected();
+    await a.watch(REPO);
+    await b.watch(REPO);
+    const [fromA, fromB] = [a.mark(), b.mark()];
+    changeWatches[0]?.changed([CHANGE]);
+    for (const [client, from] of [
+      [a, fromA],
+      [b, fromB],
+    ] as const) {
+      expect(await client.waitFor('changeStatus', () => true, { from })).toEqual({ t: 'changeStatus', repo: REPO, changes: [CHANGE] });
+    }
+  });
+
+  it('feeds every worktree change to the change watch', async () => {
+    await (await connected()).watch(REPO);
+    const next = worktrees.slice(0, 1);
+    watchHandlers[0]?.changed(next);
+    expect(changeWatches[0]?.updates).toEqual([next]);
+  });
+
+  it('closes the change watch with the repo watch', async () => {
+    const client = await connected();
+    await client.watch(REPO);
+    await client.ok({ t: 'unwatchRepo', repo: REPO });
+    expect(changeWatches[0]?.closed).toBe(true);
+  });
+
+  it('stops the change watch it started when reading the origin fails', async () => {
+    const client = await connected();
+    originError = Object.assign(new Error('EIO: i/o error'), { code: 'EIO' });
+    expect(await client.fails({ t: 'watchRepo', repo: REPO })).toBe('internal');
+    expect(changeWatches[0]?.closed).toBe(true);
+  });
+
+  it('closes the change watch when watching the repo fails', async () => {
+    const client = await connected();
+    await client.watch(REPO);
+    const from = client.mark();
+    watchHandlers[0]?.failed(new Error('gone'));
+    await client.waitFor('error', () => true, { from });
+    expect(changeWatches[0]?.closed).toBe(true);
+  });
+
+  it('waits on shutdown until change statuses closed', async () => {
+    let release = (): void => undefined;
+    changesClosed = new Promise((resolve) => {
+      release = resolve;
+    });
+    let stopped = false;
+    const stopping = daemon.shutdown().then(() => (stopped = true));
+    await vi.waitFor(() => {
+      expect(changesCloses).toBe(1);
     });
     await sleep(50);
     expect(stopped).toBe(false);

@@ -11,6 +11,7 @@ import {
   type Preset,
 } from './index.js';
 import {
+  activeChange,
   CODE,
   DIRECTIONS,
   featWorktree,
@@ -27,6 +28,7 @@ import {
   samples,
   SHA1,
   TOKEN,
+  unpushedChange,
   utf8,
   WT,
 } from './test-samples.js';
@@ -34,6 +36,8 @@ import {
 type Risk = Extract<MessageOf<'daemonToClient'>, { t: 'worktreeAtRisk' }>;
 type PrStatusMessage = Extract<MessageOf<'daemonToClient'>, { t: 'prStatus' }>;
 type PrStatus = PrStatusMessage['prs'][number];
+type ChangeStatusMessage = Extract<MessageOf<'daemonToClient'>, { t: 'changeStatus' }>;
+type ChangeStatus = ChangeStatusMessage['changes'][number];
 
 const RISK: Risk = {
   t: 'worktreeAtRisk',
@@ -1487,6 +1491,84 @@ describe('not-a-worktree error code', () => {
     expect(decodes('hubToBrowser', { t: 'error', req: 1, host: 1, code: 'not-a-worktree', message: 'x' })).toBe(true);
     expectRejected('daemonToClient', raw({ t: 'error', req: 1, code: 'not-a-worktree', message: 'x' }));
     expectRejected('hubToBrowser', raw({ t: 'host', host: 1, m: { t: 'error', req: 1, code: 'not-a-worktree', message: 'x' } }));
+  });
+});
+
+describe('change status', () => {
+  const changeStatus = (changes: unknown[]): unknown => ({ t: 'changeStatus', repo: REPO, changes });
+  const withChange = (fields: Record<string, unknown>): unknown => changeStatus([{ ...activeChange, ...fields }]);
+  const archived = (fields: Record<string, unknown> = {}): unknown => withChange({ state: 'archived', tasks: null, ...fields });
+
+  it('round-trips two entries and an empty list', () => {
+    for (const message of [
+      { t: 'changeStatus', repo: REPO, changes: [activeChange, unpushedChange] },
+      { t: 'changeStatus', repo: REPO, changes: [] },
+    ] satisfies ChangeStatusMessage[]) {
+      expect(decodeMessage('daemonToClient', encodeMessage('daemonToClient', message))).toEqual(message);
+    }
+  });
+
+  it('round-trips inside the browser host envelope', () => {
+    const message: MessageOf<'hubToBrowser'> = { t: 'host', host: 2, m: { t: 'changeStatus', repo: REPO, changes: [activeChange] } };
+    expect(decodeMessage('hubToBrowser', encodeMessage('hubToBrowser', message))).toEqual(message);
+  });
+
+  it('is sent only by a daemon', () => {
+    expect(decodes('clientToDaemon', changeStatus([activeChange]))).toBe(false);
+    expect(decodes('browserToHub', { t: 'host', host: 0, m: changeStatus([activeChange]) })).toBe(false);
+  });
+
+  const cases: readonly (readonly [string, unknown, boolean])[] = [
+    ...['uncommitted', 'unpushed', 'archived', 'conflict'].map((state) => [`state ${state}`, archived({ state }), true] as const),
+    ['state active with tasks', withChange({}), true],
+    ['state done', archived({ state: 'done' }), false],
+    ['state ACTIVE', withChange({ state: 'ACTIVE' }), false],
+    ['id Dev-1', withChange({ id: 'Dev-1' }), false],
+    ['id dev--1', withChange({ id: 'dev--1' }), false],
+    ['id -dev-1', withChange({ id: '-dev-1' }), false],
+    ['id dev-1-', withChange({ id: 'dev-1-' }), false],
+    ['id dev_1', withChange({ id: 'dev_1' }), false],
+    ['id egor/dev-1', withChange({ id: 'egor/dev-1' }), false],
+    ['empty id', withChange({ id: '' }), false],
+    ['id 7', withChange({ id: '7' }), true],
+    ['255-char id', withChange({ id: 'a'.repeat(255) }), true],
+    ['256-char id', withChange({ id: 'a'.repeat(256) }), false],
+    ['relative worktree', withChange({ worktree: 'r/a' }), false],
+    ['tasks 0/0', withChange({ tasks: { done: 0, total: 0 } }), true],
+    ['tasks 2^32-1 of 2^32-1', withChange({ tasks: { done: 4294967295, total: 4294967295 } }), true],
+    ['tasks total 2^32', withChange({ tasks: { done: 0, total: 4294967296 } }), false],
+    ['negative done', withChange({ tasks: { done: -1, total: 2 } }), false],
+    ['fractional total', withChange({ tasks: { done: 1, total: 2.5 } }), false],
+    ['tasks without total', withChange({ tasks: { done: 1 } }), false],
+    ['tasks with an extra field', withChange({ tasks: { done: 1, total: 2, open: 1 } }), false],
+    ...['worktree', 'id', 'state', 'tasks'].map(
+      (field) => [`without ${field}`, changeStatus([without(activeChange, field)]), false] as const,
+    ),
+    ['an extra field', withChange({ title: 'Foo' }), false],
+    ['relative repo', { t: 'changeStatus', repo: 'repo', changes: [] }, false],
+    ['without changes', { t: 'changeStatus', repo: REPO }, false],
+  ];
+
+  it.each(cases)('decodes %s: %s', (_name, value, ok) => {
+    expect(decodes('daemonToClient', value)).toBe(ok);
+  });
+
+  const message = (changes: ChangeStatus[]): ChangeStatusMessage => ({ t: 'changeStatus', repo: REPO, changes });
+  const many = (n: number): ChangeStatus[] => paths(n).map((worktree) => ({ ...unpushedChange, worktree }));
+
+  const bounded: readonly (readonly [string, ChangeStatusMessage, boolean])[] = [
+    ['active with tasks null', message([{ ...activeChange, tasks: null }]), false],
+    ['archived with tasks 0/0', message([{ ...unpushedChange, state: 'archived', tasks: { done: 0, total: 0 } }]), false],
+    ['tasks 3 of 2', message([{ ...activeChange, tasks: { done: 3, total: 2 } }]), false],
+    ['tasks 2 of 2', message([{ ...activeChange, tasks: { done: 2, total: 2 } }]), true],
+    ['two entries of one worktree', message([activeChange, { ...unpushedChange, worktree: activeChange.worktree }]), false],
+    ['two worktrees with one id', message([activeChange, { ...unpushedChange, id: activeChange.id }]), true],
+    ['1024 entries', message(many(1024)), true],
+    ['1025 entries', message(many(1025)), false],
+  ];
+
+  it.each(bounded)('encodes and decodes %s alike: %s', (_name, value, ok) => {
+    expect(validAlike('daemonToClient', value)).toBe(ok);
   });
 });
 

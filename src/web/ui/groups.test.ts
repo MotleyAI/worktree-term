@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupRemoval, hostPath, repoGroups, type GroupHost } from './groups.js';
+import { groupRemoval, hostPath, orderedGroups, repoGroups, sentTabOrder, type GroupHost } from './groups.js';
 import { worktreeTitle } from './marks.js';
 
 const APP = 'github.com/acme/app';
@@ -196,5 +196,122 @@ describe('groupRemoval', () => {
     const [group] = repoGroups([box([repo('/srv/a')])]);
     if (group === undefined) throw new Error('no group');
     expect(groupRemoval(group)).toEqual({ names: ['box:/srv/a'], members: [{ host: 1, repo: '/srv/a' }] });
+  });
+});
+
+describe('orderedGroups', () => {
+  const keysOf = (hosts: readonly GroupHost[], order: readonly string[]): string[] =>
+    orderedGroups(repoGroups(hosts), order).map((g) => g.key);
+  const labelsOf = (hosts: readonly GroupHost[], order: readonly string[]): string[] =>
+    orderedGroups(repoGroups(hosts), order).map((g) => g.label);
+  const four = laptop([repo('/r/a', 'o/a'), repo('/r/b', 'o/b'), repo('/r/c', 'o/c'), repo('/r/d', 'o/d')]);
+
+  it('keeps hub order without a tab order', () => {
+    expect(labelsOf([laptop([repo('/r/a', 'o/a'), repo('/r/b', 'o/b'), repo('/r/c', 'o/c')])], [])).toEqual(['a', 'b', 'c']);
+  });
+
+  it('puts the ordered tabs first, in the stored order, and the rest after them in hub order', () => {
+    expect(labelsOf([four], ['origin:o/c', 'origin:o/a'])).toEqual(['c', 'a', 'b', 'd']);
+  });
+
+  it('ignores keys that are no group’s key', () => {
+    expect(labelsOf([laptop([repo('/r/a', 'o/a'), repo('/r/b', 'o/b')])], ['origin:o/gone', 'origin:o/b', 'nohost:/x'])).toEqual([
+      'b',
+      'a',
+    ]);
+  });
+
+  it('follows the origin, not the group’s first listed member', () => {
+    const hosts = [laptop([repo('/r/a-2', 'o/a'), repo('/r/a', 'o/a'), repo('/r/b', 'o/b')])];
+    expect(keysOf(hosts, [])).toEqual(['origin:o/a', 'origin:o/b']);
+    expect(keysOf(hosts, ['origin:o/b', 'origin:o/a'])).toEqual(['origin:o/b', 'origin:o/a']);
+  });
+
+  it('orders an origin-less repo by its own key', () => {
+    expect(labelsOf([laptop([repo('/r/a', 'o/a')]), box([repo('/srv/tool')])], ['box:/srv/tool', 'origin:o/a'])).toEqual(['box:tool', 'a']);
+  });
+
+  it('leaves a repo of unknown origin trailing until its origin gives it its stored place', () => {
+    const order = ['origin:o/api', 'origin:o/a'];
+    expect(labelsOf([laptop([repo('/r/a', 'o/a')]), box([repo('/srv/api')])], order)).toEqual(['a', 'box:api']);
+    expect(labelsOf([laptop([repo('/r/a', 'o/a')]), box([repo('/srv/api', 'o/api')])], order)).toEqual(['box:api', 'a']);
+  });
+
+  it('keeps every group whole and leaves its input as it was', () => {
+    const groups = repoGroups([four]);
+    const before = structuredClone(groups);
+    const ordered = orderedGroups(groups, ['origin:o/d']);
+    expect(groups).toEqual(before);
+    expect(ordered).toEqual([groups[3], groups[0], groups[1], groups[2]]);
+  });
+});
+
+describe('sentTabOrder', () => {
+  const UNKNOWN = 'laptop:/r/u';
+
+  it('sends the shown order when nothing is stored', () => {
+    expect(sentTabOrder([], ['origin:o/c', 'origin:o/a', 'origin:o/b'], false)).toEqual(['origin:o/c', 'origin:o/a', 'origin:o/b']);
+  });
+
+  it('keeps an absent origin key in place while some origin is unknown', () => {
+    expect(sentTabOrder(['origin:o/a', 'origin:o/api', 'origin:o/b'], ['origin:o/b', 'origin:o/a', 'box:/srv/api'], true)).toEqual([
+      'origin:o/b',
+      'origin:o/a',
+      'origin:o/api',
+      'box:/srv/api',
+    ]);
+  });
+
+  it('drops absent keys once every origin is known', () => {
+    expect(sentTabOrder(['origin:o/gone', 'origin:o/a', 'laptop:/r/old', 'origin:o/b'], ['origin:o/b', 'origin:o/a'], false)).toEqual([
+      'origin:o/b',
+      'origin:o/a',
+    ]);
+  });
+
+  it('places a kept key after a dead one directly after the nearest sent key before it', () => {
+    expect(
+      sentTabOrder(['origin:o/a', 'nohost:/x', 'origin:o/k1', 'origin:o/k2', 'origin:o/b'], ['origin:o/b', 'origin:o/a', UNKNOWN], true),
+    ).toEqual(['origin:o/b', 'origin:o/a', 'origin:o/k1', 'origin:o/k2', UNKNOWN]);
+  });
+
+  it('puts a kept key with no sent key before it first', () => {
+    expect(sentTabOrder(['origin:o/k', 'origin:o/a', 'origin:o/b'], ['origin:o/b', 'origin:o/a', UNKNOWN], true)).toEqual([
+      'origin:o/k',
+      'origin:o/b',
+      'origin:o/a',
+      UNKNOWN,
+    ]);
+  });
+
+  it('puts a kept key behind a leading dead key first', () => {
+    expect(sentTabOrder(['nohost:/x', 'origin:o/k', 'origin:o/a'], ['origin:o/a', UNKNOWN], true)).toEqual([
+      'origin:o/k',
+      'origin:o/a',
+      UNKNOWN,
+    ]);
+  });
+
+  it('keeps several kept keys in a row in their stored order', () => {
+    expect(
+      sentTabOrder(['origin:o/a', 'origin:o/k1', 'origin:o/k2', 'origin:o/k3', 'origin:o/b'], ['origin:o/b', 'origin:o/a', UNKNOWN], true),
+    ).toEqual(['origin:o/b', 'origin:o/a', 'origin:o/k1', 'origin:o/k2', 'origin:o/k3', UNKNOWN]);
+  });
+
+  it('drops the own key of a repo that joined an origin group, even while an origin is unknown', () => {
+    expect(sentTabOrder(['box:/srv/app', 'origin:o/a', 'origin:o/b'], ['origin:o/b', 'origin:o/a', 'box:/srv/api'], true)).toEqual([
+      'origin:o/b',
+      'origin:o/a',
+      'box:/srv/api',
+    ]);
+  });
+
+  it('sends every shown key once, also those the stored order does not name', () => {
+    expect(sentTabOrder(['origin:o/a', 'origin:o/k'], ['origin:o/n', 'origin:o/a', 'origin:o/b'], true)).toEqual([
+      'origin:o/n',
+      'origin:o/a',
+      'origin:o/k',
+      'origin:o/b',
+    ]);
   });
 });

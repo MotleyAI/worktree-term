@@ -252,6 +252,11 @@ export class HubClient {
     await this.exchange(null, (req) => ({ t: 'setEditor', req, command }));
   }
 
+  /** Asks the hub to store the repo tab order; every page then receives it. */
+  async setTabOrder(order: readonly string[]): Promise<void> {
+    await this.exchange(null, (req) => ({ t: 'setTabOrder', req, order: [...order] }));
+  }
+
   private async exchange(host: number | null, message: (req: number) => BrowserMessage): Promise<Extract<Reply, { ok: true }>['m']> {
     if (this.ws?.readyState !== WebSocket.OPEN) throw new Error('not connected to the hub');
     const { req, reply } = this.pending.add(host);
@@ -404,6 +409,9 @@ export class HubClient {
         return;
       case 'editor':
         this.store.setEditor(m.command);
+        return;
+      case 'tabOrder':
+        this.store.setTabOrder(m.order);
         return;
     }
   }

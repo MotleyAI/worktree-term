@@ -21,4 +21,5 @@ export {
   type RepoEdit,
   type RepoGroupEdit,
   type RepoMemberEdit,
+  type TabOrderEdit,
 } from './editor.js';

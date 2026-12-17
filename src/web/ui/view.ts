@@ -31,7 +31,7 @@ import { terminalTakesFocus, type ClaimTrigger, type PageFocus } from './focus.j
 import { hostAction, Latest, offeredRepos, type HostAction } from './hosts.js';
 import { keymap, type Action } from './keymap.js';
 import { pickerValid, type PickerContext, type PickerOp, type PickerWorld } from './picker.js';
-import { groupRemoval, repoGroups, type GroupMember, type RepoGroup } from './groups.js';
+import { groupRemoval, orderedGroups, repoGroups, sentTabOrder, type GroupMember, type RepoGroup } from './groups.js';
 import {
   clampSidebarWidth,
   defaultRow,
@@ -254,10 +254,11 @@ export class View {
   /** The page session's clone discovery. */
   private clones: CloneState = initialCloneState;
 
+  /** The repo tabs in the order shown: the hub's tab order first, then hub order. */
   readonly tabs = computed<RepoGroup[]>(() => {
-    const { kept, clones, origins } = this.client.store;
+    const { kept, clones, origins, tabOrder } = this.client.store;
     const originOf = (host: number, repo: string): string | null => origins.value.get(repoKey(host, repo)) ?? null;
-    return repoGroups(
+    const groups = repoGroups(
       this.client.store.hosts.value.map((h) => ({
         ...h,
         repos: h.repos.map((path) => ({ path, origin: originOf(h.idx, path) })),
@@ -268,6 +269,12 @@ export class View {
         })),
       })),
     );
+    return orderedGroups(groups, tabOrder.value);
+  });
+  /** Whether a repo a host lists, or the page keeps, has no `repoState` yet, so its origin is unknown. */
+  private readonly unknownOrigin = computed<boolean>(() => {
+    const { hosts, kept, origins } = this.client.store;
+    return hosts.value.some((h) => [...h.repos, ...(kept.value.get(h.idx) ?? [])].some((path) => !origins.value.has(repoKey(h.idx, path))));
   });
   /** The repos the add-repo dialog offers. */
   readonly offered = computed<string[]>(() => {
@@ -300,7 +307,9 @@ export class View {
     if (owning !== undefined) return { tab: owning, followed: true };
     // The selected tab's group merged away: follow the row last shown there.
     if (moved !== undefined && anchor?.key === this.selectedRepo.value) return { tab: moved, followed: true };
-    return { tab: moved ?? tabs[0] ?? null, followed: false };
+    // Nothing selected: the first tab shown, unless the row last shown moved to another group.
+    const regrouped = moved !== undefined && moved.key !== anchor?.key;
+    return { tab: (regrouped ? moved : tabs[0]) ?? null, followed: false };
   });
   readonly tab = computed<RepoGroup | null>(() => this.tabChoice.value.tab);
   /** The selected tab's members that the page has a state of. */
@@ -777,6 +786,18 @@ export class View {
       () => true,
       (error: unknown) => {
         this.notice.value = `Moving preset ${name} failed: ${message(error)}`;
+        return false;
+      },
+    );
+  }
+
+  /** Asks the hub to store `shown` as the tab order, reporting a failure on the page; resolves with whether the hub did. */
+  reorderTabs(shown: readonly string[]): Promise<boolean> {
+    const order = sentTabOrder(this.client.store.tabOrder.value, shown, this.unknownOrigin.value);
+    return this.client.setTabOrder(order).then(
+      () => true,
+      (error: unknown) => {
+        this.notice.value = `Reordering the tabs failed: ${message(error)}`;
         return false;
       },
     );

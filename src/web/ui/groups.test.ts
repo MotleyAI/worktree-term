@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupRemoval, hostPath, orderedGroups, repoGroups, sentTabOrder, type GroupHost } from './groups.js';
+import { droppedTabOrder, groupRemoval, hostPath, orderedGroups, repoGroups, sentTabOrder, type GroupHost } from './groups.js';
 import { worktreeTitle } from './marks.js';
 
 const APP = 'github.com/acme/app';
@@ -313,5 +313,27 @@ describe('sentTabOrder', () => {
       'origin:o/k',
       'origin:o/b',
     ]);
+  });
+});
+
+describe('droppedTabOrder', () => {
+  const KEYS = ['a', 'b', 'c'];
+
+  it.each([
+    ['the last before the first', 2, 0, ['c', 'a', 'b']],
+    ['the first after the last', 0, 3, ['b', 'c', 'a']],
+    ['the middle before the first', 1, 0, ['b', 'a', 'c']],
+    ['the first between the others', 0, 2, ['b', 'a', 'c']],
+  ] as const)('moves %s', (_name, from, slot, order) => {
+    expect(droppedTabOrder(KEYS, from, slot)).toEqual(order);
+  });
+
+  it.each([
+    ['the gap before it', 1, 1],
+    ['the gap after it', 1, 2],
+    ['a gap out of range', 0, 4],
+    ['an unknown tab', 3, 0],
+  ])('moves nothing into %s', (_name, from, slot) => {
+    expect(droppedTabOrder(KEYS, from, slot)).toBeNull();
   });
 });

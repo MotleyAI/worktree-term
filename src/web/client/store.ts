@@ -47,6 +47,8 @@ export class HubStore {
   readonly presets = signal<readonly Preset[] | null>(null);
   /** The editor command of the current session; null until the hub sends it. */
   readonly editor = signal<string | null>(null);
+  /** The repo tab order the hub last sent; kept across a session close. */
+  readonly tabOrder = signal<readonly string[]>([]);
   /** Each repo's origin from its latest `repoState` in the page session, by `repoKey`; kept while its host reconnects. */
   readonly origins = signal<ReadonlyMap<string, string | null>>(new Map());
   /** Per host, the discovered clones the page watches, with their discovered origins. */
@@ -66,6 +68,10 @@ export class HubStore {
 
   setEditor(command: string): void {
     this.editor.value = command;
+  }
+
+  setTabOrder(order: readonly string[]): void {
+    this.tabOrder.value = order;
   }
 
   /** The session with the hub closed: its presets and editor command no longer hold. */

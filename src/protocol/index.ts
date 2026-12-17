@@ -33,7 +33,7 @@ export {
   type RemoteFragment,
 } from './hub.js';
 export { layout as layoutSchema, type Layout } from './layout.js';
-export { memoryLimits as memoryLimitsSchema, root as discoveryRootSchema } from './values.js';
+export { memoryLimits as memoryLimitsSchema, root as discoveryRootSchema, tabOrder as tabOrderSchema } from './values.js';
 export {
   decodeCodeResponse,
   decodeMessage,

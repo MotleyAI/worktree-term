@@ -43,6 +43,7 @@ import {
   secret,
   signal,
   size,
+  tabOrder,
   termId,
   version,
 } from './values.js';
@@ -208,6 +209,7 @@ export const messageSchemas = {
     }),
     message('openEditor', { req, host: hostIdx, worktree: path }),
     message('setEditor', { req, command: editorCommand.nullable() }),
+    message('setTabOrder', { req, order: tabOrder }),
   ]),
   hubToBrowser: z.discriminatedUnion('t', [
     hello,
@@ -216,6 +218,7 @@ export const messageSchemas = {
     message('hosts', { hosts: z.array(hostEntry).max(MAX_HOSTS) }),
     message('presets', { presets: z.array(preset).max(MAX_PRESETS) }),
     message('editor', { command: editorCommand }),
+    message('tabOrder', { order: tabOrder }),
     message('done', { req }),
     message('error', { req: req.nullable(), host: hostIdx.nullable(), code: hubErrorCode, message: errorMessage }),
     message('reposDiscovered', { req, host: hostIdx, repos }),

@@ -1498,12 +1498,13 @@ describe('tab order messages', () => {
   const SENT: TabOrder = { t: 'tabOrder', order: ORDER };
   const keys = (n: number): string[] => range(n).map((i) => `origin:example.com/r${String(i)}`);
   const LONGEST = `${'h'.repeat(64)}:/${'p'.repeat(4095)}`;
+  const NONE: string[] = [];
 
   it.each([
     ['setTabOrder', SET, 'browserToHub'],
-    ['setTabOrder with an empty order', { ...SET, order: [] }, 'browserToHub'],
+    ['setTabOrder with an empty order', { ...SET, order: NONE }, 'browserToHub'],
     ['tabOrder', SENT, 'hubToBrowser'],
-    ['tabOrder with an empty order', { ...SENT, order: [] }, 'hubToBrowser'],
+    ['tabOrder with an empty order', { ...SENT, order: NONE }, 'hubToBrowser'],
   ] as const)('round-trips a %s', (_name, message, dir) => {
     expect(decodeMessage(dir, encodeMessage(dir, message))).toEqual(message);
   });

@@ -43,6 +43,7 @@ export {
   preset as presetSchema,
   prStatus as prStatusSchema,
   type AttentionState,
+  type ChangeStatus,
   type CodeResponse,
   type DiscoveredRepo,
   type Direction,

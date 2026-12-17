@@ -38,7 +38,7 @@ Structure:
 
 Derivation (requirement "OpenSpec change status" in the daemon delta):
 - Push ref: `git for-each-ref --format=%(push)` for the branch, git's own resolution, so every remote and
-  `push.default` mode is covered. "Same content at the change paths": `git diff --quiet <push> HEAD -- <paths>`.
+  `push.default` mode is covered. "Same content at the change paths": `git diff --quiet <push> HEAD -- <paths>`. When it resolves none for `simple` (or unset) in a triangular setup (push remote set and not the upstream's), `refs/remotes/<pushremote>/<branch>`, which is where `git push` sends it then.
 - No push ref: the remote `<r>` from `branch.<b>.pushRemote`, `remote.pushDefault`, `branch.<b>.remote`, else
   `origin`; `refs/remotes/<r>/HEAD` resolved, and its tree checked with `git ls-tree` for the archived folder and
   the active folder.
@@ -107,6 +107,7 @@ icon before `PrIcon`; it is a plain element, not a link, so a click falls throug
 24. Explicit tests for push ref present/absent, deleted branch, non-`origin` push remote, renames, packed refs,
     reftable, linked vs main index/HEAD, archive edits, serialised recomputation, protocol bounds and malformed
     input, and e2e placement beside the pull request icon (codex).
+25. Triangular `simple` push: git's `%(push)` resolves nothing although `git push` pushes as `current` → fall back to `refs/remotes/<pushremote>/<branch>` in exactly that case, vs require `push.default=current` (user).
 
 ## Risks / Trade-offs
 

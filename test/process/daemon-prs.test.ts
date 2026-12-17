@@ -118,7 +118,7 @@ describe('pull request status', () => {
     const second = await host.client();
     const from = second.mark();
     await second.watch(repo);
-    expect(typesSince(second, from)).toEqual(['repoState', 'prStatus', 'done']);
+    expect(typesSince(second, from).filter((t) => t !== 'changeStatus')).toEqual(['repoState', 'prStatus', 'done']);
     expect((await prStatus(second, from)).prs).toEqual([openPr('feature/x', 12)]);
     await sleep(300);
     expect(gh.calls()).toHaveLength(1);

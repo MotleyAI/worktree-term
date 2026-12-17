@@ -1,6 +1,6 @@
 import type { JSX, TargetedKeyboardEvent } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import type { HostEntry, PrStatus, Preset, Terminal } from '../../protocol/index.js';
+import type { ChangeStatus, HostEntry, PrStatus, Preset, Terminal } from '../../protocol/index.js';
 import { repoKey, RequestError, type HubClient } from '../client/index.js';
 import { termsOf, type Divider } from '../layout/index.js';
 import { followArea, type TerminalManager } from '../terminals/index.js';
@@ -9,6 +9,7 @@ import { hubButtonLabel, hubLineText, hubsMenu, hubStep, initialHubState, type H
 import { EDITOR_HINT, EDITOR_TITLE, editorBlocker, editorFailure, editorSave, type EditorFailure } from './editor.js';
 import { aggregate, exitNote, markTitle, ringTitle, worktreeTitle, type Aggregate } from './marks.js';
 import { activeSpot, choicesTakeFocus } from './focus.js';
+import { CHANGE_GLYPHS, changeHover, changeIcon, rowChange } from './changes.js';
 import { PR_GLYPHS, prHover, prIcon, rowPr } from './prs.js';
 import { dropPosition, pickerKey, presetFromForm } from './picker.js';
 import { hostPath, type RepoGroup } from './groups.js';
@@ -518,6 +519,27 @@ const PrIcon = ({ pr }: { pr: PrStatus }) => {
   );
 };
 
+/** An OpenSpec change's glyph; not a link, so a click selects its row. */
+const ChangeIcon = ({ change }: { change: ChangeStatus }) => {
+  const { glyph, tone } = changeIcon(change);
+  const hover = changeHover(change);
+  return (
+    <span
+      class={`change-icon change-${tone}`}
+      data-testid="change-icon"
+      data-state={change.state}
+      data-glyph={glyph}
+      role="img"
+      title={hover}
+      aria-label={hover}
+    >
+      <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true">
+        <path d={CHANGE_GLYPHS[glyph]} />
+      </svg>
+    </span>
+  );
+};
+
 /** The pill after a row's label: its host's colour, dimmed or in the error colour by the host's status. */
 const HostPill = ({ pill }: { pill: Pill }) => (
   <span
@@ -536,6 +558,7 @@ const WorktreeEntry = ({
   selected,
   terminals,
   pr,
+  change,
   pill,
   view,
 }: {
@@ -545,6 +568,7 @@ const WorktreeEntry = ({
   selected: boolean;
   terminals: Terminal[];
   pr: PrStatus | null;
+  change: ChangeStatus | null;
   pill: Pill | null;
   view: View;
 }) => (
@@ -585,6 +609,7 @@ const WorktreeEntry = ({
       {entry.gone ? ' (gone)' : ''}
     </button>
     {pill !== null && <HostPill pill={pill} />}
+    {change !== null && <ChangeIcon change={change} />}
     {pr !== null && <PrIcon pr={pr} />}
     <Mark of={aggregate(terminals, 'group')} />
     <Ring terminals={terminals} />
@@ -1636,7 +1661,7 @@ const FilterToggle = ({
   );
 };
 
-/** Each row's hover path, terminals, pull request and pill, from the member of the selected tab holding it. */
+/** Each row's hover path, terminals, pull request, change and pill, from the member of the selected tab holding it. */
 const rowDetails = (client: HubClient, view: View, row: SidebarRow) => {
   const members = view.memberStates.value;
   const holder = members.find(
@@ -1649,6 +1674,7 @@ const rowDetails = (client: HubClient, view: View, row: SidebarRow) => {
     hover: host === undefined ? row.path : hostPath(host, row.path),
     terminals: (holder?.state.terminals ?? []).filter((t) => t.worktree === row.path),
     pr: row.gone ? null : rowPr(members, row),
+    change: row.gone ? null : rowChange(members, row),
     pill: host === undefined || holder === undefined || tab === null ? null : rowPill(host, holder.member.repo, tab.members),
   };
 };

@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import type { HostEntry, Layout, MessageOf, PrStatus, Preset, Terminal, Worktree } from '../../protocol/index.js';
+import type { ChangeStatus, HostEntry, Layout, MessageOf, PrStatus, Preset, Terminal, Worktree } from '../../protocol/index.js';
 
 type DaemonEvent = Extract<MessageOf<'hubToBrowser'>, { t: 'host' }>['m'];
 
@@ -14,6 +14,8 @@ export interface RepoState {
   layouts: ReadonlyMap<string, Layout>;
   /** The pull request statuses the daemon last sent, by branch. */
   prs: readonly PrStatus[];
+  /** The OpenSpec change statuses the daemon last sent, by worktree. */
+  changes: readonly ChangeStatus[];
   /** Why the repo's watch failed, if it did. */
   error: { code: string; message: string } | null;
 }
@@ -29,7 +31,7 @@ export const worktreeLabel = (worktree: Worktree): string => {
   return worktree.detached && worktree.head !== null ? `${dir} @ ${worktree.head.slice(0, SHORT_HEAD)}` : dir;
 };
 
-const EMPTY: RepoState = { worktrees: [], terminals: [], checked: [], layouts: new Map(), prs: [], error: null };
+const EMPTY: RepoState = { worktrees: [], terminals: [], checked: [], layouts: new Map(), prs: [], changes: [], error: null };
 
 export const repoKey = (host: number, repo: string): string => `${String(host)}:${repo}`;
 
@@ -172,6 +174,7 @@ export class HubStore {
           checked: m.checked,
           layouts: new Map(m.layouts.map((l) => [l.worktree, l.layout])),
           prs: [],
+          changes: [],
           error: null,
         }));
         return;
@@ -180,6 +183,9 @@ export class HubStore {
         return;
       case 'prStatus':
         if (this.repo(host, m.repo) !== null) this.update(host, m.repo, (state) => ({ ...state, prs: m.prs }));
+        return;
+      case 'changeStatus':
+        if (this.repo(host, m.repo) !== null) this.update(host, m.repo, (state) => ({ ...state, changes: m.changes }));
         return;
       case 'termCreated':
         this.inRepoOf(host, m.term.worktree, (state) =>

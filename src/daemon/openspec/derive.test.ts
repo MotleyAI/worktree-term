@@ -91,6 +91,7 @@ const forEachRef = (args: readonly string[]): RunOutcome => {
   const format = args.find((a) => a.startsWith('--format='))?.slice('--format='.length) ?? '%(refname)';
   const line = format
     .replaceAll('%(push:remotename)', pushRemote())
+    .replaceAll('%(upstream:remotename)', world.config.get(`branch.${BRANCH}.remote`) ?? '')
     .replaceAll('%(push)', world.push)
     .replaceAll('%(refname)', `refs/heads/${BRANCH}`)
     .replaceAll('%(objectname)', shaOf('HEAD'));
@@ -98,7 +99,7 @@ const forEachRef = (args: readonly string[]): RunOutcome => {
 };
 
 const config = (args: readonly string[]): RunOutcome => {
-  const key = args.find((a) => /^(branch|remote)\./.test(a));
+  const key = args.find((a) => /^(branch|remote|push)\./.test(a));
   if (key === undefined) return unscripted(args);
   const value = world.config.get(key);
   return value === undefined ? exit(1) : exit(0, `${value}\n`);
@@ -417,6 +418,44 @@ describe('with a push ref', () => {
     world.config.set(`branch.${BRANCH}.pushRemote`, 'fork');
     expect(await stateOf()).toBe('archived');
     expect(callsOf('diff')[0]?.args.some((a) => a.split(/\.{2,3}/).some((r) => resolve(r) === world.push))).toBe(true);
+  });
+});
+
+describe('triangular simple push, which git resolves to no push ref', () => {
+  const FORK_REF = `refs/remotes/fork/${BRANCH}`;
+
+  beforeEach(() => {
+    archivedFolder();
+    world.push = '';
+    world.refs.set(FORK_REF, [ARCHIVED_PATH]);
+    world.config.set(`branch.${BRANCH}.pushRemote`, 'fork');
+  });
+
+  it.each([
+    ['unset', undefined],
+    ['simple', 'simple'],
+  ])('takes the push remote’s branch with push.default %s', async (_name, mode) => {
+    if (mode !== undefined) world.config.set('push.default', mode);
+    expect(await stateOf()).toBe('archived');
+    expect(callsOf('diff')[0]?.args.some((a) => a.split(/\.{2,3}/).some((r) => resolve(r) === FORK_REF))).toBe(true);
+  });
+
+  it('is unpushed when HEAD and the push remote’s branch differ', async () => {
+    world.differs = ['openspec/specs/web/spec.md'];
+    expect(await stateOf()).toBe('unpushed');
+  });
+
+  it.each(['nothing', 'upstream', 'current', 'matching'])('takes nothing in its place with push.default %s', async (mode) => {
+    world.config.set('push.default', mode);
+    expect(await stateOf()).toBe('unpushed');
+    expect(callsOf('diff')).toEqual([]);
+  });
+
+  it('takes nothing in its place when the push remote is the upstream’s', async () => {
+    world.config.delete(`branch.${BRANCH}.pushRemote`);
+    world.refs.set(`refs/remotes/origin/${BRANCH}`, [ARCHIVED_PATH]);
+    expect(await stateOf()).toBe('unpushed');
+    expect(callsOf('diff')).toEqual([]);
   });
 });
 

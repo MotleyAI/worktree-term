@@ -37,6 +37,7 @@ model {
       terminals = component 'Terminals'
       state = component 'State'
       prs = component 'PRs'
+      openspec = component 'OpenSpec'
       server = component 'Server'
       main = component 'Main'
     }
@@ -91,6 +92,7 @@ model {
     daemon.server -> daemon.terminals
     daemon.server -> daemon.state
     daemon.main -> daemon.prs
+    daemon.main -> daemon.openspec
 
     hub -> protocol
     hub.server -> platform.files

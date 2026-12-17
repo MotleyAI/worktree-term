@@ -850,6 +850,28 @@ dialog.add-repo-dialog {
   color: #f85149;
 }
 
+.change-icon {
+  display: inline-flex;
+  flex: none;
+  margin: 0 2px;
+}
+
+.change-blue {
+  color: #58a6ff;
+}
+
+.change-amber {
+  color: #d29922;
+}
+
+.change-purple {
+  color: #a371f7;
+}
+
+.change-red {
+  color: #f85149;
+}
+
 .pr-badge {
   position: absolute;
   right: -3px;

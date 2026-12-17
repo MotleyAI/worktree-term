@@ -5,6 +5,8 @@ import { openedUrl } from './hub.js';
 import { parseJson, toText } from './json.js';
 import { layout } from './layout.js';
 import {
+  changeId,
+  changeState,
   count,
   depth,
   errorCode,
@@ -89,6 +91,16 @@ export const prStatus = z.strictObject({
   review: prReview.nullable(),
 });
 
+export const changeStatus = z
+  .strictObject({
+    worktree: path,
+    id: changeId,
+    state: changeState,
+    tasks: z.strictObject({ done: count, total: count }).nullable(),
+  })
+  .refine((c) => (c.tasks !== null) === (c.state === 'active'), { message: 'tasks are set exactly while active', path: ['tasks'] })
+  .refine((c) => c.tasks === null || c.tasks.done <= c.tasks.total, { message: 'more tasks done than total', path: ['tasks'] });
+
 const repos = z
   .array(z.strictObject({ path, origin: origin.nullable() }))
   .max(MAX_DISCOVERED)
@@ -163,6 +175,13 @@ const daemonEvents = [
       .max(MAX_ENTRIES)
       .refine((prs) => distinct(prs.map((p) => p.branch)), 'prs repeat a branch'),
   }),
+  message('changeStatus', {
+    repo: path,
+    changes: z
+      .array(changeStatus)
+      .max(MAX_ENTRIES)
+      .refine((changes) => distinct(changes.map((c) => c.worktree)), 'changes repeat a worktree'),
+  }),
 ] as const;
 
 const hostEntry = z
@@ -235,6 +254,7 @@ export type RepoMember = z.infer<typeof removedRepos>[number];
 export type HostEntry = z.infer<typeof hostEntry>;
 export type Terminal = z.infer<typeof terminal>;
 export type PrStatus = z.infer<typeof prStatus>;
+export type ChangeStatus = z.infer<typeof changeStatus>;
 export type AttentionState = z.infer<typeof attentionState>;
 export type Preset = z.infer<typeof preset>;
 export type MemoryLimits = z.infer<typeof memoryLimits>;

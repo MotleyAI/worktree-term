@@ -70,7 +70,7 @@ describe('watchRepo', () => {
       client.messages
         .slice(from)
         .map((m) => m.t)
-        .filter((t) => t !== 'prStatus'),
+        .filter((t) => t !== 'prStatus' && t !== 'changeStatus'),
     ).toEqual(['repoState', 'done']);
   });
 
@@ -83,7 +83,7 @@ describe('watchRepo', () => {
       client.messages
         .slice(from)
         .map((m) => m.t)
-        .filter((t) => t !== 'prStatus'),
+        .filter((t) => t !== 'prStatus' && t !== 'changeStatus'),
     ).toEqual(['repoState', 'done']);
   });
 

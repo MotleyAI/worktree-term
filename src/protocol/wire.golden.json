@@ -1,7 +1,7 @@
 {
   "protocolVersions": {
-    "daemon": 13,
-    "browser": 17
+    "daemon": 14,
+    "browser": 18
   },
   "constants": {
     "MAX_FRAME": 16777216,
@@ -1550,6 +1550,89 @@
             "t",
             "repo",
             "prs"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "t": {
+              "type": "string",
+              "const": "changeStatus"
+            },
+            "repo": {
+              "type": "string",
+              "maxLength": 4096,
+              "pattern": "^\\/[^\\u0000]*$"
+            },
+            "changes": {
+              "maxItems": 1024,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "worktree": {
+                    "type": "string",
+                    "maxLength": 4096,
+                    "pattern": "^\\/[^\\u0000]*$"
+                  },
+                  "id": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "active",
+                      "uncommitted",
+                      "unpushed",
+                      "archived",
+                      "conflict"
+                    ]
+                  },
+                  "tasks": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "done": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 4294967295
+                          },
+                          "total": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 4294967295
+                          }
+                        },
+                        "required": [
+                          "done",
+                          "total"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "worktree",
+                  "id",
+                  "state",
+                  "tasks"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "t",
+            "repo",
+            "changes"
           ],
           "additionalProperties": false
         }
@@ -3615,6 +3698,89 @@
                     "prs"
                   ],
                   "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "t": {
+                      "type": "string",
+                      "const": "changeStatus"
+                    },
+                    "repo": {
+                      "type": "string",
+                      "maxLength": 4096,
+                      "pattern": "^\\/[^\\u0000]*$"
+                    },
+                    "changes": {
+                      "maxItems": 1024,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "worktree": {
+                            "type": "string",
+                            "maxLength": 4096,
+                            "pattern": "^\\/[^\\u0000]*$"
+                          },
+                          "id": {
+                            "type": "string",
+                            "maxLength": 255,
+                            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                          },
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "active",
+                              "uncommitted",
+                              "unpushed",
+                              "archived",
+                              "conflict"
+                            ]
+                          },
+                          "tasks": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "done": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 4294967295
+                                  },
+                                  "total": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 4294967295
+                                  }
+                                },
+                                "required": [
+                                  "done",
+                                  "total"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "worktree",
+                          "id",
+                          "state",
+                          "tasks"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "t",
+                    "repo",
+                    "changes"
+                  ],
+                  "additionalProperties": false
                 }
               ]
             }
@@ -4301,6 +4467,16 @@
     },
     {
       "dir": "clientToDaemon",
+      "json": "{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[{\"worktree\":\"/r/a\",\"id\":\"dev-1-foo\",\"state\":\"active\",\"tasks\":{\"done\":7,\"total\":9}},{\"worktree\":\"/r/b\",\"id\":\"dev-2-bar\",\"state\":\"unpushed\",\"tasks\":null}]}",
+      "valid": false
+    },
+    {
+      "dir": "clientToDaemon",
+      "json": "{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[]}",
+      "valid": false
+    },
+    {
+      "dir": "clientToDaemon",
       "json": "{\"t\":\"repoState\",\"repo\":\"/home/u/repo\",\"origin\":\"github.com/acme/app\",\"worktrees\":[{\"path\":\"/home/u/repo\",\"head\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"branch\":\"main\",\"detached\":false,\"locked\":false,\"prunable\":false,\"bare\":false,\"main\":true},{\"path\":\"/home/u/repo.worktrees/feat\",\"head\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"branch\":null,\"detached\":true,\"locked\":true,\"prunable\":true,\"bare\":false,\"main\":false}],\"terminals\":[{\"termId\":1,\"worktree\":\"/home/u/repo.worktrees/feat\",\"preset\":\"shell\",\"cols\":80,\"rows\":24,\"exit\":null,\"unseen\":false,\"state\":\"working\"}],\"checked\":[],\"layouts\":[{\"worktree\":\"/home/u/repo.worktrees/feat\",\"layout\":{\"tabs\":[{\"id\":\"main\",\"root\":{\"split\":\"right\",\"ratio\":0.5,\"a\":{\"term\":1},\"b\":{\"split\":\"down\",\"ratio\":0.25,\"a\":{\"term\":2},\"b\":{\"term\":3}}}},{\"id\":\"logs\",\"name\":\"tail logs\",\"root\":{\"term\":4}}],\"active\":1}}]}",
       "valid": false
     },
@@ -4622,6 +4798,16 @@
     {
       "dir": "clientToDaemon",
       "json": "{\"t\":\"host\",\"host\":0,\"m\":{\"t\":\"prStatus\",\"repo\":\"/home/u/repo\",\"prs\":[]}}",
+      "valid": false
+    },
+    {
+      "dir": "clientToDaemon",
+      "json": "{\"t\":\"host\",\"host\":0,\"m\":{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[{\"worktree\":\"/r/a\",\"id\":\"dev-1-foo\",\"state\":\"active\",\"tasks\":{\"done\":7,\"total\":9}},{\"worktree\":\"/r/b\",\"id\":\"dev-2-bar\",\"state\":\"unpushed\",\"tasks\":null}]}}",
+      "valid": false
+    },
+    {
+      "dir": "clientToDaemon",
+      "json": "{\"t\":\"host\",\"host\":0,\"m\":{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[]}}",
       "valid": false
     },
     {
@@ -5506,6 +5692,16 @@
     },
     {
       "dir": "daemonToClient",
+      "json": "{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[{\"worktree\":\"/r/a\",\"id\":\"dev-1-foo\",\"state\":\"active\",\"tasks\":{\"done\":7,\"total\":9}},{\"worktree\":\"/r/b\",\"id\":\"dev-2-bar\",\"state\":\"unpushed\",\"tasks\":null}]}",
+      "valid": true
+    },
+    {
+      "dir": "daemonToClient",
+      "json": "{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[]}",
+      "valid": true
+    },
+    {
+      "dir": "daemonToClient",
       "json": "{\"t\":\"repoState\",\"repo\":\"/home/u/repo\",\"origin\":\"github.com/acme/app\",\"worktrees\":[{\"path\":\"/home/u/repo\",\"head\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"branch\":\"main\",\"detached\":false,\"locked\":false,\"prunable\":false,\"bare\":false,\"main\":true},{\"path\":\"/home/u/repo.worktrees/feat\",\"head\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"branch\":null,\"detached\":true,\"locked\":true,\"prunable\":true,\"bare\":false,\"main\":false}],\"terminals\":[{\"termId\":1,\"worktree\":\"/home/u/repo.worktrees/feat\",\"preset\":\"shell\",\"cols\":80,\"rows\":24,\"exit\":null,\"unseen\":false,\"state\":\"working\"}],\"checked\":[],\"layouts\":[{\"worktree\":\"/home/u/repo.worktrees/feat\",\"layout\":{\"tabs\":[{\"id\":\"main\",\"root\":{\"split\":\"right\",\"ratio\":0.5,\"a\":{\"term\":1},\"b\":{\"split\":\"down\",\"ratio\":0.25,\"a\":{\"term\":2},\"b\":{\"term\":3}}}},{\"id\":\"logs\",\"name\":\"tail logs\",\"root\":{\"term\":4}}],\"active\":1}}]}",
       "valid": true
     },
@@ -5827,6 +6023,16 @@
     {
       "dir": "daemonToClient",
       "json": "{\"t\":\"host\",\"host\":0,\"m\":{\"t\":\"prStatus\",\"repo\":\"/home/u/repo\",\"prs\":[]}}",
+      "valid": false
+    },
+    {
+      "dir": "daemonToClient",
+      "json": "{\"t\":\"host\",\"host\":0,\"m\":{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[{\"worktree\":\"/r/a\",\"id\":\"dev-1-foo\",\"state\":\"active\",\"tasks\":{\"done\":7,\"total\":9}},{\"worktree\":\"/r/b\",\"id\":\"dev-2-bar\",\"state\":\"unpushed\",\"tasks\":null}]}}",
+      "valid": false
+    },
+    {
+      "dir": "daemonToClient",
+      "json": "{\"t\":\"host\",\"host\":0,\"m\":{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[]}}",
       "valid": false
     },
     {
@@ -6711,6 +6917,16 @@
     },
     {
       "dir": "browserToHub",
+      "json": "{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[{\"worktree\":\"/r/a\",\"id\":\"dev-1-foo\",\"state\":\"active\",\"tasks\":{\"done\":7,\"total\":9}},{\"worktree\":\"/r/b\",\"id\":\"dev-2-bar\",\"state\":\"unpushed\",\"tasks\":null}]}",
+      "valid": false
+    },
+    {
+      "dir": "browserToHub",
+      "json": "{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[]}",
+      "valid": false
+    },
+    {
+      "dir": "browserToHub",
       "json": "{\"t\":\"repoState\",\"repo\":\"/home/u/repo\",\"origin\":\"github.com/acme/app\",\"worktrees\":[{\"path\":\"/home/u/repo\",\"head\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"branch\":\"main\",\"detached\":false,\"locked\":false,\"prunable\":false,\"bare\":false,\"main\":true},{\"path\":\"/home/u/repo.worktrees/feat\",\"head\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"branch\":null,\"detached\":true,\"locked\":true,\"prunable\":true,\"bare\":false,\"main\":false}],\"terminals\":[{\"termId\":1,\"worktree\":\"/home/u/repo.worktrees/feat\",\"preset\":\"shell\",\"cols\":80,\"rows\":24,\"exit\":null,\"unseen\":false,\"state\":\"working\"}],\"checked\":[],\"layouts\":[{\"worktree\":\"/home/u/repo.worktrees/feat\",\"layout\":{\"tabs\":[{\"id\":\"main\",\"root\":{\"split\":\"right\",\"ratio\":0.5,\"a\":{\"term\":1},\"b\":{\"split\":\"down\",\"ratio\":0.25,\"a\":{\"term\":2},\"b\":{\"term\":3}}}},{\"id\":\"logs\",\"name\":\"tail logs\",\"root\":{\"term\":4}}],\"active\":1}}]}",
       "valid": false
     },
@@ -7032,6 +7248,16 @@
     {
       "dir": "browserToHub",
       "json": "{\"t\":\"host\",\"host\":0,\"m\":{\"t\":\"prStatus\",\"repo\":\"/home/u/repo\",\"prs\":[]}}",
+      "valid": false
+    },
+    {
+      "dir": "browserToHub",
+      "json": "{\"t\":\"host\",\"host\":0,\"m\":{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[{\"worktree\":\"/r/a\",\"id\":\"dev-1-foo\",\"state\":\"active\",\"tasks\":{\"done\":7,\"total\":9}},{\"worktree\":\"/r/b\",\"id\":\"dev-2-bar\",\"state\":\"unpushed\",\"tasks\":null}]}}",
+      "valid": false
+    },
+    {
+      "dir": "browserToHub",
+      "json": "{\"t\":\"host\",\"host\":0,\"m\":{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[]}}",
       "valid": false
     },
     {
@@ -7916,6 +8142,16 @@
     },
     {
       "dir": "hubToBrowser",
+      "json": "{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[{\"worktree\":\"/r/a\",\"id\":\"dev-1-foo\",\"state\":\"active\",\"tasks\":{\"done\":7,\"total\":9}},{\"worktree\":\"/r/b\",\"id\":\"dev-2-bar\",\"state\":\"unpushed\",\"tasks\":null}]}",
+      "valid": false
+    },
+    {
+      "dir": "hubToBrowser",
+      "json": "{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[]}",
+      "valid": false
+    },
+    {
+      "dir": "hubToBrowser",
       "json": "{\"t\":\"repoState\",\"repo\":\"/home/u/repo\",\"origin\":\"github.com/acme/app\",\"worktrees\":[{\"path\":\"/home/u/repo\",\"head\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"branch\":\"main\",\"detached\":false,\"locked\":false,\"prunable\":false,\"bare\":false,\"main\":true},{\"path\":\"/home/u/repo.worktrees/feat\",\"head\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"branch\":null,\"detached\":true,\"locked\":true,\"prunable\":true,\"bare\":false,\"main\":false}],\"terminals\":[{\"termId\":1,\"worktree\":\"/home/u/repo.worktrees/feat\",\"preset\":\"shell\",\"cols\":80,\"rows\":24,\"exit\":null,\"unseen\":false,\"state\":\"working\"}],\"checked\":[],\"layouts\":[{\"worktree\":\"/home/u/repo.worktrees/feat\",\"layout\":{\"tabs\":[{\"id\":\"main\",\"root\":{\"split\":\"right\",\"ratio\":0.5,\"a\":{\"term\":1},\"b\":{\"split\":\"down\",\"ratio\":0.25,\"a\":{\"term\":2},\"b\":{\"term\":3}}}},{\"id\":\"logs\",\"name\":\"tail logs\",\"root\":{\"term\":4}}],\"active\":1}}]}",
       "valid": false
     },
@@ -8237,6 +8473,16 @@
     {
       "dir": "hubToBrowser",
       "json": "{\"t\":\"host\",\"host\":0,\"m\":{\"t\":\"prStatus\",\"repo\":\"/home/u/repo\",\"prs\":[]}}",
+      "valid": true
+    },
+    {
+      "dir": "hubToBrowser",
+      "json": "{\"t\":\"host\",\"host\":0,\"m\":{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[{\"worktree\":\"/r/a\",\"id\":\"dev-1-foo\",\"state\":\"active\",\"tasks\":{\"done\":7,\"total\":9}},{\"worktree\":\"/r/b\",\"id\":\"dev-2-bar\",\"state\":\"unpushed\",\"tasks\":null}]}}",
+      "valid": true
+    },
+    {
+      "dir": "hubToBrowser",
+      "json": "{\"t\":\"host\",\"host\":0,\"m\":{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[]}}",
       "valid": true
     },
     {

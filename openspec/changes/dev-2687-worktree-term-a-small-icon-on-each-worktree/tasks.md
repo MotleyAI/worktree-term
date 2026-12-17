@@ -10,24 +10,24 @@
 
 ## 2. Architecture
 
-- [ ] 2.1 `architecture/model.c4`: `openspec = component 'OpenSpec'` under `daemon` after `prs`, and `daemon.main -> daemon.openspec`, exactly as approved in design.md; regenerate the embedded diagrams with `la-arch-diagrams`; `test/architecture/structure.test.ts`: add `['daemon.openspec', 'src/daemon/openspec', true]`; verify `la-arch-check` and LikeC4 validation pass
-- [ ] 2.2 `test/architecture/dependencies.ts`: allowlist `'daemon.openspec': ['fs', 'child_process'],` as approved; verify the architecture tier passes
+- [x] 2.1 `architecture/model.c4`: `openspec = component 'OpenSpec'` under `daemon` after `prs`, and `daemon.main -> daemon.openspec`, exactly as approved in design.md; regenerate the embedded diagrams with `la-arch-diagrams`; `test/architecture/structure.test.ts`: add `['daemon.openspec', 'src/daemon/openspec', true]`; verify `la-arch-check` and LikeC4 validation pass
+- [x] 2.2 `test/architecture/dependencies.ts`: allowlist `'daemon.openspec': ['fs', 'child_process'],` as approved; verify the architecture tier passes
 
 ## 3. Protocol
 
-- [ ] 3.1 Change status schema and `changeStatus` event in `src/protocol/messages.ts` (id value in `values.ts`), exported type; `DAEMON_PROTOCOL_VERSION` 14, `BROWSER_PROTOCOL_VERSION` 18; re-bless `wire.golden.json`; verify 1.1 passes
+- [x] 3.1 Change status schema and `changeStatus` event in `src/protocol/messages.ts` (id value in `values.ts`), exported type; `DAEMON_PROTOCOL_VERSION` 14, `BROWSER_PROTOCOL_VERSION` 18; re-bless `wire.golden.json`; verify 1.1 passes
 
 ## 4. Daemon
 
-- [ ] 4.1 `src/daemon/openspec/`: id derivation, folder lookup, streamed `tasks.md` count, git queries (`--no-optional-locks`, 5 s, capped output), state derivation, per-worktree scheduler with coalesced reruns, daemon-wide queue (4), watch targets per worktree and per repo with reconciliation and logged install failures, cache, `close()`; verify 1.2 passes
-- [ ] 4.2 `src/daemon/server/daemon.ts`: `ChangeStatuses` service interface; start/stop with the repo watch, feed worktree-list changes, send the kept `changeStatus` after `repoState` before `done`, broadcast changes, await its `close()` in shutdown; `src/daemon/main/index.ts`: wire the service; verify 1.3 passes
+- [x] 4.1 `src/daemon/openspec/`: id derivation, folder lookup, streamed `tasks.md` count, git queries (`--no-optional-locks`, 5 s, capped output), state derivation, per-worktree scheduler with coalesced reruns, daemon-wide queue (4), watch targets per worktree and per repo with reconciliation and logged install failures, cache, `close()`; verify 1.2 passes
+- [x] 4.2 `src/daemon/server/daemon.ts`: `ChangeStatuses` service interface; start/stop with the repo watch, feed worktree-list changes, send the kept `changeStatus` after `repoState` before `done`, broadcast changes, await its `close()` in shutdown; `src/daemon/main/index.ts`: wire the service; verify 1.3 passes
 
 ## 5. Web
 
-- [ ] 5.1 `src/web/client/store.ts` and `connection.ts`: keep `changes` per (host, repo) with the same lifecycle as `prs`; verify 1.4 store cases pass
-- [ ] 5.2 `src/web/ui/changes.ts`: Octicons `tasklist`, `archive`, `alert` 16 px paths copied exactly from the Octicons source (MIT), hover builder, row lookup; `ChangeIcon` in `app.tsx` placed before `PrIcon` in `WorktreeEntry`, not a link; `src/web/main/styles.css`: blue `#58a6ff`, amber `#d29922`, purple `#a371f7`, red `#f85149`, sizing as `.pr-icon`; verify 1.4 UI cases and 1.6 pass
+- [x] 5.1 `src/web/client/store.ts` and `connection.ts`: keep `changes` per (host, repo) with the same lifecycle as `prs`; verify 1.4 store cases pass
+- [x] 5.2 `src/web/ui/changes.ts`: Octicons `tasklist`, `archive`, `alert` 16 px paths copied exactly from the Octicons source (MIT), hover builder, row lookup; `ChangeIcon` in `app.tsx` placed before `PrIcon` in `WorktreeEntry`, not a link; `src/web/main/styles.css`: blue `#58a6ff`, amber `#d29922`, purple `#a371f7`, red `#f85149`, sizing as `.pr-icon`; verify 1.4 UI cases and 1.6 pass
 
 ## 6. Gates
 
-- [ ] 6.1 Run the local test scope (`la-affected-tests --base main` plus `test/e2e/changes.spec.ts`, `test/e2e/prs.spec.ts`, `test/e2e/sidebar.spec.ts`, `test/e2e/perf.spec.ts`); all green
-- [ ] 6.2 Enforcement bundle: `la-arch-check`, LikeC4 validation, `trmv-typecheck` against its baseline, `pnpm lint`; all green
+- [x] 6.1 Run the local test scope (`la-affected-tests --base main` plus `test/e2e/changes.spec.ts`, `test/e2e/prs.spec.ts`, `test/e2e/sidebar.spec.ts`, `test/e2e/perf.spec.ts`); all green
+- [x] 6.2 Enforcement bundle: `la-arch-check`, LikeC4 validation, `trmv-typecheck` against its baseline, `pnpm lint`; all green

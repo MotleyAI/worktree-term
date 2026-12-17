@@ -28,6 +28,7 @@ import {
   unitPrefix,
   type UserManager,
 } from '../../platform/scopes/index.js';
+import { createChangeStatuses } from '../openspec/index.js';
 import { createPrs, githubFetcher, prIntervalMs, runBounded } from '../prs/index.js';
 import { bindSocket, Daemon } from '../server/index.js';
 import { StateStore } from '../state/index.js';
@@ -198,6 +199,9 @@ export const runDaemon = async (run: DaemonRun): Promise<void> => {
             log: (line) => {
               console.error(line);
             },
+          }),
+          changes: createChangeStatuses((line) => {
+            console.error(line);
           }),
           watchWorktrees,
           listWorktrees,

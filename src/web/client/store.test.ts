@@ -234,6 +234,19 @@ describe('HubStore', () => {
     expect(store.editor.value).toBeNull();
   });
 
+  it('holds an empty tab order until the hub sends one, then the last one it sent, across a session close', () => {
+    const store = new HubStore();
+    expect(store.tabOrder.value).toEqual([]);
+    store.setTabOrder(['origin:o/b', 'origin:o/a']);
+    store.setTabOrder(['origin:o/a']);
+    expect(store.tabOrder.value).toEqual(['origin:o/a']);
+    store.apply(0, { t: 'repoState', repo: REPO, origin: null, worktrees: [], terminals: [], checked: [], layouts: [] });
+    store.sessionClosed();
+    expect(store.tabOrder.value).toEqual(['origin:o/a']);
+    store.setTabOrder([]);
+    expect(store.tabOrder.value).toEqual([]);
+  });
+
   it('forgets only the repos of a cleared host', () => {
     const store = watched();
     store.apply(1, { t: 'repoState', repo: REPO, origin: null, worktrees: [], terminals: [], checked: [], layouts: [] });

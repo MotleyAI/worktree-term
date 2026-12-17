@@ -59,6 +59,7 @@ describe('parseConfig', () => {
       hosts: [],
       terminalMemory: {},
       editor: 'kate',
+      tabOrder: [],
     });
   });
 
@@ -71,6 +72,7 @@ describe('parseConfig', () => {
       hosts: [],
       terminalMemory: {},
       editor: 'kate',
+      tabOrder: [],
     });
   });
 
@@ -374,6 +376,7 @@ describe('loadConfig', () => {
       hosts: [],
       terminalMemory: {},
       editor: 'kate',
+      tabOrder: [],
     });
     expect(existsSync(join(dir, 'worktree-term'))).toBe(false);
   });
@@ -389,6 +392,7 @@ describe('loadConfig', () => {
       hosts: [],
       terminalMemory: {},
       editor: 'kate',
+      tabOrder: [],
     });
   });
 
@@ -432,7 +436,16 @@ describe('ConfigSource', () => {
     const source = new ConfigSource(path, HOME, await loadConfig(path, HOME));
     write(path, { repos: ['/a', '/b'] });
     expect(await source.snapshot()).toEqual({
-      config: { port: 7417, repos: ['/a', '/b'], roots: ['~'], presets: DEFAULT_PRESETS, hosts: [], terminalMemory: {}, editor: 'kate' },
+      config: {
+        port: 7417,
+        repos: ['/a', '/b'],
+        roots: ['~'],
+        presets: DEFAULT_PRESETS,
+        hosts: [],
+        terminalMemory: {},
+        editor: 'kate',
+        tabOrder: [],
+      },
       problem: null,
     });
   });
@@ -453,13 +466,23 @@ describe('ConfigSource', () => {
       hosts: [],
       terminalMemory: {},
       editor: 'kate',
+      tabOrder: [],
     });
     expect(snapshot.problem).toContain('repos');
     write(path, '{');
     expect((await source.snapshot()).config.repos).toEqual(['/a', '/b']);
     write(path, { repos: ['/c'] });
     expect(await source.snapshot()).toEqual({
-      config: { port: 7417, repos: ['/c'], roots: ['~'], presets: DEFAULT_PRESETS, hosts: [], terminalMemory: {}, editor: 'kate' },
+      config: {
+        port: 7417,
+        repos: ['/c'],
+        roots: ['~'],
+        presets: DEFAULT_PRESETS,
+        hosts: [],
+        terminalMemory: {},
+        editor: 'kate',
+        tabOrder: [],
+      },
       problem: null,
     });
   });
@@ -470,7 +493,16 @@ describe('ConfigSource', () => {
     const source = new ConfigSource(path, HOME, await loadConfig(path, HOME));
     write(path, { repos: ['/a'], presets: [CLAUDE, ...SHELL] });
     expect(await source.snapshot()).toEqual({
-      config: { port: 7417, repos: ['/a'], roots: ['~'], presets: [CLAUDE, ...SHELL], hosts: [], terminalMemory: {}, editor: 'kate' },
+      config: {
+        port: 7417,
+        repos: ['/a'],
+        roots: ['~'],
+        presets: [CLAUDE, ...SHELL],
+        hosts: [],
+        terminalMemory: {},
+        editor: 'kate',
+        tabOrder: [],
+      },
       problem: null,
     });
     write(path, { repos: ['/b'], presets: [{ name: 'claude', command: '' }] });
@@ -483,6 +515,7 @@ describe('ConfigSource', () => {
       hosts: [],
       terminalMemory: {},
       editor: 'kate',
+      tabOrder: [],
     });
     expect(snapshot.problem).toContain('presets');
   });
@@ -493,7 +526,16 @@ describe('ConfigSource', () => {
     const source = new ConfigSource(path, HOME, await loadConfig(path, HOME));
     rmSync(path);
     expect(await source.snapshot()).toEqual({
-      config: { port: 7417, repos: [], roots: ['~'], presets: DEFAULT_PRESETS, hosts: [], terminalMemory: {}, editor: 'kate' },
+      config: {
+        port: 7417,
+        repos: [],
+        roots: ['~'],
+        presets: DEFAULT_PRESETS,
+        hosts: [],
+        terminalMemory: {},
+        editor: 'kate',
+        tabOrder: [],
+      },
       problem: null,
     });
   });
@@ -711,5 +753,52 @@ describe('effective presets', () => {
     const config = parse({ terminalMemory: { high: '16G' }, presets: [{ name: 'tests', command: null, memory: { max: '24G' } }] });
     effectivePresets(config);
     expect(config.presets).toEqual([{ name: 'tests', command: null, memory: { max: '24G' } }]);
+  });
+});
+
+describe('tab order', () => {
+  const keys = (n: number): string[] => Array.from({ length: n }, (_, i) => `origin:example.com/r${String(i)}`);
+
+  it('defaults to an empty order', () => {
+    expect(parse({}).tabOrder).toEqual([]);
+    expect(parseConfig(null, HOME).tabOrder).toEqual([]);
+  });
+
+  it('keeps the configured keys in their order', () => {
+    expect(parse({ tabOrder: ['origin:github.com/acme/app', 'box:/srv/api'] }).tabOrder).toEqual([
+      'origin:github.com/acme/app',
+      'box:/srv/api',
+    ]);
+  });
+
+  it('accepts keys naming no configured repo or host', () => {
+    expect(parse({ tabOrder: ['origin:example.com/gone', 'nohost:/nowhere'] }).tabOrder).toEqual([
+      'origin:example.com/gone',
+      'nohost:/nowhere',
+    ]);
+  });
+
+  it('accepts 1024 keys and a key of 4161 characters', () => {
+    expect(parse({ tabOrder: keys(1024) }).tabOrder).toHaveLength(1024);
+    const longest = `${'h'.repeat(64)}:/${'p'.repeat(4095)}`;
+    expect(longest).toHaveLength(4161);
+    expect(parse({ tabOrder: [longest] }).tabOrder).toEqual([longest]);
+  });
+
+  it.each([
+    ['not a list', 'origin:github.com/acme/app'],
+    ['a key listed twice', ['origin:github.com/acme/app', 'origin:github.com/acme/app']],
+    ['an empty key', ['']],
+    ['a key that is not a string', [1]],
+    ['a key of 4162 characters', ['k'.repeat(4162)]],
+    ['1025 keys', keys(1025)],
+  ])('refuses a tab order that is %s, naming tabOrder', (_name, tabOrder) => {
+    expect(problem(JSON.stringify({ tabOrder }))).toContain('tabOrder');
+  });
+
+  it('names the file and tabOrder when loading fails on it', async () => {
+    const file = join(dir, 'config.json');
+    writeFileSync(file, JSON.stringify({ tabOrder: ['a:/x', 'a:/x'] }));
+    await expect(loadConfig(file, HOME)).rejects.toThrow(new RegExp(`^${file}: .*tabOrder`));
   });
 });

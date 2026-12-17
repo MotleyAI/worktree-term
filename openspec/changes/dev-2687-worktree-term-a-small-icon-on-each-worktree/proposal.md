@@ -10,7 +10,7 @@ and an archived change may not be committed or pushed yet.
   (`active` with task progress, `uncommitted`, `unpushed`, `archived`, or `conflict` when both the active and an
   archived folder exist), from the worktree's files and local git refs only, observed by file-system events.
 - New daemon event `changeStatus{repo, changes}`, forwarded by the hub like every daemon event. **BREAKING** (wire):
-  `DAEMON_PROTOCOL_VERSION` 13 → 14 and `BROWSER_PROTOCOL_VERSION` 17 → 18.
+  `DAEMON_PROTOCOL_VERSION` 13 → 14 and `BROWSER_PROTOCOL_VERSION` 18 → 19.
 - Each worktree row shows a change icon directly left of its PR icon (or of its attention mark without one), with a
   hover line naming the change id and its status.
 - Repos without `openspec/` in the worktree, and la's stealth private store, show no icon.
@@ -25,7 +25,7 @@ and an archived change may not be committed or pushed yet.
 
 - `daemon`: new requirement "OpenSpec change status"; the handshake scenario names `DAEMON_PROTOCOL_VERSION`
   instead of a stale literal.
-- `protocol`: versions 14 and 18; the daemon-to-client message list gains `changeStatus`, with its schema.
+- `protocol`: versions 14 and 19; the daemon-to-client message list gains `changeStatus`, with its schema.
 - `web`: new requirement "OpenSpec change icons".
 
 ## Impact

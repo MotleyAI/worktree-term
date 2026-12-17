@@ -97,3 +97,39 @@ export const groupRemoval = (group: RepoGroup): { names: string[]; members: { ho
   const listed = group.members.filter((m) => m.listed);
   return { names: listed.map((m) => m.name), members: listed.map((m) => ({ host: m.host, repo: m.repo })) };
 };
+
+/** `groups` with those `order` names first, in that order, then the rest in their given order. */
+export const orderedGroups = (groups: readonly RepoGroup[], order: readonly string[]): RepoGroup[] => {
+  const byKey = new Map(groups.map((g) => [g.key, g]));
+  const first = order.flatMap((key) => byKey.get(key) ?? []);
+  const named = new Set(first);
+  return [...first, ...groups.filter((g) => !named.has(g))];
+};
+
+/** `keys` with the one at `from` dropped into gap `slot` (0 = before the first); null for a gap beside it. */
+export const droppedTabOrder = (keys: readonly string[], from: number, slot: number): string[] | null => {
+  const moved = keys[from];
+  if (moved === undefined || slot < 0 || slot > keys.length || slot === from || slot === from + 1) return null;
+  const rest = keys.filter((_, i) => i !== from);
+  const at = slot > from ? slot - 1 : slot;
+  return [...rest.slice(0, at), moved, ...rest.slice(at)];
+};
+
+/**
+ * The tab order to store after a drop: the `shown` keys, plus each stored key no tab shows that a repo of unknown
+ * origin could still form (an `origin:` key while `unknownOrigin`), placed directly after the nearest stored key before it that is sent.
+ */
+export const sentTabOrder = (stored: readonly string[], shown: readonly string[], unknownOrigin: boolean): string[] => {
+  const showing = new Set(shown);
+  const sent = [...shown];
+  let anchor: string | null = null;
+  for (const key of stored) {
+    if (showing.has(key)) {
+      anchor = key;
+    } else if (unknownOrigin && key.startsWith('origin:')) {
+      sent.splice(anchor === null ? 0 : sent.indexOf(anchor) + 1, 0, key);
+      anchor = key;
+    }
+  }
+  return sent;
+};

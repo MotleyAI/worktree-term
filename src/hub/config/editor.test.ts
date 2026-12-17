@@ -578,3 +578,86 @@ describe('ConfigEditor editing the editor command', () => {
     expect(read()).toEqual({ editor: 'code {path}', repos: ['/r/1'], presets: [SHELL, CLAUDE] });
   });
 });
+
+describe('ConfigEditor editing the tab order', () => {
+  const APP = 'origin:github.com/acme/app';
+  const API = 'origin:github.com/acme/api';
+
+  it('sets the order, creating an absent file owner-only', async () => {
+    expect(await editor().setTabOrder([API, APP])).toEqual({ changed: true, order: [API, APP] });
+    expect(read()).toEqual({ tabOrder: [API, APP] });
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+  });
+
+  it('replaces the order whole, keeping every other value as written', async () => {
+    write({ ...OTHERS, repos: ['~/a'], editor: 'code {path}', tabOrder: ['a:/x', 'b:/y', 'c:/z'] });
+    expect(await editor().setTabOrder(['c:/z', 'a:/x'])).toEqual({ changed: true, order: ['c:/z', 'a:/x'] });
+    const expected = { ...OTHERS, repos: ['~/a'], editor: 'code {path}', tabOrder: ['c:/z', 'a:/x'] };
+    expect(read()).toEqual(expected);
+    expect(keysOf(read())).toEqual(Object.keys(expected));
+  });
+
+  it('stores keys naming no configured repo or host as given', async () => {
+    write({ repos: ['/r/a'] });
+    expect((await editor().setTabOrder(['nohost:/nowhere', 'origin:example.com/gone'])).order).toEqual([
+      'nohost:/nowhere',
+      'origin:example.com/gone',
+    ]);
+    expect(read()).toEqual({ repos: ['/r/a'], tabOrder: ['nohost:/nowhere', 'origin:example.com/gone'] });
+  });
+
+  it('leaves the file unchanged for the order it holds', async () => {
+    write({ repos: ['/r/a'], tabOrder: [APP, API] });
+    const before = text();
+    expect(await editor().setTabOrder([APP, API])).toEqual({ changed: false, order: [APP, API] });
+    expect(text()).toBe(before);
+  });
+
+  it('removes the key for an empty order, keeping every other value as written', async () => {
+    write({ tabOrder: [APP], repos: ['~/a'], presets: [CLAUDE] });
+    expect(await editor().setTabOrder([])).toEqual({ changed: true, order: [] });
+    expect(read()).toEqual({ repos: ['~/a'], presets: [CLAUDE] });
+    expect(keysOf(read())).toEqual(['repos', 'presets']);
+  });
+
+  it('leaves the file unchanged for an empty order without a stored one', async () => {
+    write({ repos: ['/r/a'] });
+    const before = text();
+    expect(await editor().setTabOrder([])).toEqual({ changed: false, order: [] });
+    expect(text()).toBe(before);
+  });
+
+  it('creates no file for an empty order of an absent one', async () => {
+    expect(await editor().setTabOrder([])).toEqual({ changed: false, order: [] });
+    expect(existsSync(path)).toBe(false);
+  });
+
+  it('refuses to edit an invalid file, leaving it unchanged', async () => {
+    write({ tabOrder: [APP], theme: 'dark' });
+    const before = text();
+    const edits = editor();
+    await expect(edits.setTabOrder([API])).rejects.toBeInstanceOf(ConfigError);
+    await expect(edits.setTabOrder([])).rejects.toBeInstanceOf(ConfigError);
+    expect(text()).toBe(before);
+  });
+
+  it('starts over from a file changed between its read and its replacement, keeping both changes', async () => {
+    write({ tabOrder: [APP] });
+    const attempts: number[] = [];
+    const result = await editor({
+      beforeReplace: (attempt) => {
+        attempts.push(attempt);
+        if (attempt === 1) writeFileSync(path, JSON.stringify({ tabOrder: [APP], repos: ['/r/a'] }));
+      },
+    }).setTabOrder([API, APP]);
+    expect(attempts).toEqual([1, 2]);
+    expect(result).toEqual({ changed: true, order: [API, APP] });
+    expect(read()).toEqual({ tabOrder: [API, APP], repos: ['/r/a'] });
+  });
+
+  it('applies concurrent tab order, preset and repo edits one at a time, losing none', async () => {
+    const shared = editor();
+    await Promise.all([shared.setTabOrder([API, APP]), shared.removePreset('codex'), shared.addRepo(null, '/r/1')]);
+    expect(read()).toEqual({ tabOrder: [API, APP], presets: [SHELL, CLAUDE], repos: ['/r/1'] });
+  });
+});

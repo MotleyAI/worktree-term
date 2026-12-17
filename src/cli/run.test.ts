@@ -64,7 +64,7 @@ describe('wtd --version', () => {
   it('prints the package and both protocol versions', async () => {
     expect(await wtd('--version')).toEqual({
       code: 0,
-      stdout: `wtd ${packageVersion()} (daemon protocol 14, browser protocol 18)\n`,
+      stdout: `wtd ${packageVersion()} (daemon protocol 14, browser protocol 19)\n`,
       stderr: '',
     });
   });

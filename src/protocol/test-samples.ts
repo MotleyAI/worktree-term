@@ -342,6 +342,8 @@ export const browserToHubSamples: MessageOf<'browserToHub'>[] = [
   { t: 'removeRepos', req: 17, members: [{ host: 65535, repo: REPO }] },
   { t: 'openEditor', req: 18, host: 1, worktree: '/srv/app' },
   { t: 'openEditor', req: 19, host: 0, worktree: '/home/u/a b/$x;y' },
+  { t: 'setTabOrder', req: 20, order: [`origin:${ORIGIN}`, 'box:/srv/api'] },
+  { t: 'setTabOrder', req: 21, order: [] },
 ];
 
 export const hubToBrowserSamples: MessageOf<'hubToBrowser'>[] = [
@@ -382,6 +384,8 @@ export const hubToBrowserSamples: MessageOf<'hubToBrowser'>[] = [
     ],
   },
   { t: 'error', req: 12, host: 1, code: 'not-a-worktree', message: 'not a worktree of devbox: /srv/gone' },
+  { t: 'tabOrder', order: [`origin:${ORIGIN}`, 'box:/srv/api'] },
+  { t: 'tabOrder', order: [] },
 ];
 
 export const samples: { readonly [D in Direction]: readonly MessageOf<D>[] } = {
@@ -445,8 +449,22 @@ export const MESSAGE_TYPES: Readonly<Record<Direction, readonly string[]>> = {
     'installHub',
     'openEditor',
     'setEditor',
+    'setTabOrder',
   ],
-  hubToBrowser: ['hello', 'token', 'host', 'hosts', 'presets', 'editor', 'done', 'error', 'reposDiscovered', 'hubLogin', 'hubOpened'],
+  hubToBrowser: [
+    'hello',
+    'token',
+    'host',
+    'hosts',
+    'presets',
+    'editor',
+    'tabOrder',
+    'done',
+    'error',
+    'reposDiscovered',
+    'hubLogin',
+    'hubOpened',
+  ],
 };
 
 /** Encodes a JSON value as control-message text, bypassing the protocol encoder. */

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HostEntry, Layout, Terminal, Worktree } from '../../protocol/index.js';
-import { HubClient } from '../client/index.js';
+import { HubClient, RequestError } from '../client/index.js';
 import type { TerminalManager } from '../terminals/index.js';
 import type { PageFocus } from './focus.js';
 import { View } from './view.js';
@@ -351,6 +351,111 @@ describe('View', () => {
       expect(view.handleKey(new TestKey('ArrowRight', 'ArrowRight', { ctrlKey: true, shiftKey: true }), false)).toBe(true);
       expect(view.termTabs.value.active).toBe(4);
       expect(shown()).toBe('/r/a');
+    });
+  });
+
+  describe('repo tab order', () => {
+    /** Reports `repo` of `hostIdx` with `origin` and its main worktree plus `others`. */
+    const stated = (hostIdx: number, repo: string, origin: string | null, others: readonly string[] = []): void => {
+      client.store.apply(hostIdx, {
+        t: 'repoState',
+        repo,
+        origin,
+        worktrees: [worktree(repo, true), ...others.map((p) => worktree(p, false))],
+        terminals: [],
+        checked: [],
+        layouts: [],
+      });
+    };
+    const keys = (): string[] => view.tabs.value.map((t) => t.key);
+    const shown = (): string | undefined => view.tab.value?.key;
+    const press = (code: 'ArrowLeft' | 'ArrowRight'): boolean => view.handleKey(new TestKey(code, code, { altKey: true }), false);
+    const tabOf = (key: string): (typeof view.tabs.value)[number] => {
+      const tab = view.tabs.value.find((t) => t.key === key);
+      if (tab === undefined) throw new Error(`no tab ${key}`);
+      return tab;
+    };
+
+    beforeEach(() => {
+      vi.stubGlobal('requestAnimationFrame', () => 0);
+      client.store.hosts.value = [host(0, ['/r/a', '/r/b', '/r/c'])];
+      stated(0, '/r/a', 'o/a');
+      stated(0, '/r/b', 'o/b', ['/r/b.w/feat']);
+      stated(0, '/r/c', 'o/c');
+    });
+
+    it('shows the tabs in hub order without a tab order', () => {
+      expect(keys()).toEqual(['origin:o/a', 'origin:o/b', 'origin:o/c']);
+    });
+
+    it('shows the ordered tabs first, then the rest in hub order, ignoring unknown keys', () => {
+      client.store.setTabOrder(['origin:o/gone', 'origin:o/c', 'local:/nowhere', 'origin:o/a']);
+      expect(keys()).toEqual(['origin:o/c', 'origin:o/a', 'origin:o/b']);
+    });
+
+    it('applies a new order from the hub, keeping the selected tab and its worktree', () => {
+      view.selectRepo(tabOf('origin:o/b'));
+      view.selectWorktree({ host: 0, path: '/r/b.w/feat' });
+      client.store.setTabOrder(['origin:o/c', 'origin:o/b', 'origin:o/a']);
+      expect(keys()).toEqual(['origin:o/c', 'origin:o/b', 'origin:o/a']);
+      expect(shown()).toBe('origin:o/b');
+      expect(view.worktree.value).toEqual({ host: 0, path: '/r/b.w/feat' });
+    });
+
+    it('falls back to the first tab shown', () => {
+      client.store.setTabOrder(['origin:o/c']);
+      expect(shown()).toBe('origin:o/c');
+    });
+
+    it('steps with Alt+Left and Alt+Right in the order shown', () => {
+      view.selectRepo(tabOf('origin:o/a'));
+      client.store.setTabOrder(['origin:o/c', 'origin:o/a', 'origin:o/b']);
+      press('ArrowLeft');
+      expect(shown()).toBe('origin:o/c');
+      press('ArrowRight');
+      expect(shown()).toBe('origin:o/a');
+      press('ArrowRight');
+      expect(shown()).toBe('origin:o/b');
+    });
+
+    it('sends the new shown order and moves no tab before the hub answers with its order', async () => {
+      const setTabOrder = vi.spyOn(client, 'setTabOrder').mockResolvedValue(undefined);
+      expect(await view.reorderTabs(['origin:o/c', 'origin:o/a', 'origin:o/b'])).toBe(true);
+      expect(setTabOrder.mock.calls).toEqual([[['origin:o/c', 'origin:o/a', 'origin:o/b']]]);
+      expect(keys()).toEqual(['origin:o/a', 'origin:o/b', 'origin:o/c']);
+      expect(view.notice.value).toBeNull();
+    });
+
+    it('drops stored keys naming no tab once every origin is known', async () => {
+      client.store.setTabOrder(['origin:o/gone', 'origin:o/a', 'local:/r/old', 'origin:o/b']);
+      const setTabOrder = vi.spyOn(client, 'setTabOrder').mockResolvedValue(undefined);
+      await view.reorderTabs(['origin:o/b', 'origin:o/a', 'origin:o/c']);
+      expect(setTabOrder.mock.calls).toEqual([[['origin:o/b', 'origin:o/a', 'origin:o/c']]]);
+    });
+
+    it('keeps an absent origin key in place while a listed repo’s origin is unknown', async () => {
+      client.store.hosts.value = [host(0, ['/r/a', '/r/b']), { ...host(1, ['/srv/api']), name: 'box', status: 'down' }];
+      client.store.setTabOrder(['origin:o/a', 'origin:o/api', 'origin:o/b']);
+      expect(keys()).toEqual(['origin:o/a', 'origin:o/b', 'box:/srv/api']);
+      const setTabOrder = vi.spyOn(client, 'setTabOrder').mockResolvedValue(undefined);
+      await view.reorderTabs(['origin:o/b', 'origin:o/a', 'box:/srv/api']);
+      expect(setTabOrder.mock.calls).toEqual([[['origin:o/b', 'origin:o/a', 'origin:o/api', 'box:/srv/api']]]);
+    });
+
+    it('treats a repo whose repoState said it has no origin as known', async () => {
+      client.store.hosts.value = [host(0, ['/r/a', '/r/b']), { ...host(1, ['/srv/tool']), name: 'box' }];
+      stated(1, '/srv/tool', null);
+      client.store.setTabOrder(['origin:o/a', 'origin:o/gone', 'origin:o/b']);
+      const setTabOrder = vi.spyOn(client, 'setTabOrder').mockResolvedValue(undefined);
+      await view.reorderTabs(['origin:o/b', 'origin:o/a', 'box:/srv/tool']);
+      expect(setTabOrder.mock.calls).toEqual([[['origin:o/b', 'origin:o/a', 'box:/srv/tool']]]);
+    });
+
+    it('reports a refusal on the page, keeping the tabs in their order', async () => {
+      vi.spyOn(client, 'setTabOrder').mockRejectedValue(new RequestError('internal', 'config.json: theme: unknown key'));
+      expect(await view.reorderTabs(['origin:o/c', 'origin:o/a', 'origin:o/b'])).toBe(false);
+      expect(view.notice.value).toBe('Reordering the tabs failed: config.json: theme: unknown key');
+      expect(keys()).toEqual(['origin:o/a', 'origin:o/b', 'origin:o/c']);
     });
   });
 

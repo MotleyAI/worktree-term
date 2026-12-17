@@ -1,4 +1,4 @@
-import type { JSX, TargetedKeyboardEvent } from 'preact';
+import type { JSX, TargetedDragEvent, TargetedKeyboardEvent } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { ChangeStatus, HostEntry, PrStatus, Preset, Terminal } from '../../protocol/index.js';
 import { repoKey, RequestError, type HubClient } from '../client/index.js';
@@ -12,7 +12,7 @@ import { activeSpot, choicesTakeFocus } from './focus.js';
 import { CHANGE_GLYPHS, changeHover, changeIcon, rowChange } from './changes.js';
 import { PR_GLYPHS, prHover, prIcon, rowPr } from './prs.js';
 import { dropPosition, pickerKey, presetFromForm } from './picker.js';
-import { hostPath, type RepoGroup } from './groups.js';
+import { droppedTabOrder, hostPath, type RepoGroup } from './groups.js';
 import { rowPill, type Pill } from './pills.js';
 import { rowKey, SIDEBAR_WIDTH, type FilterSwitch, type SidebarRow } from './sidebar.js';
 import {
@@ -440,22 +440,117 @@ const AddRepoBox = ({ client, view, dialog }: { client: HubClient; view: View; d
   );
 };
 
+/** The dragged repo tab's key, and the tab it is over with the half marking the gap it would drop into. */
+interface TabDrag {
+  from: string;
+  over: { key: string; half: 'before' | 'after' } | null;
+}
+
+/** The repo tabs in the order shown, draggable into a new order while more than one is shown. */
+const RepoTabs = ({ client, view, selected }: { client: HubClient; view: View; selected: RepoGroup | null }) => {
+  const [drag, setDrag] = useState<TabDrag | null>(null);
+  const tabs = view.tabs.value;
+  const keys = tabs.map((t) => t.key);
+  const drop = (): void => {
+    const over = drag?.over ?? null;
+    if (drag !== null && over !== null) {
+      const slot = keys.indexOf(over.key) + (over.half === 'after' ? 1 : 0);
+      const order = droppedTabOrder(keys, keys.indexOf(drag.from), slot);
+      if (order !== null) void view.reorderTabs(order);
+    }
+    setDrag(null);
+  };
+  return (
+    <>
+      {tabs.map((t) => (
+        <RepoTabButton
+          key={t.key}
+          client={client}
+          view={view}
+          tab={t}
+          selected={selected?.key === t.key}
+          draggable={tabs.length > 1}
+          mark={drag?.over?.key === t.key ? drag.over.half : null}
+          onDragStart={(event) => {
+            event.dataTransfer?.setData('text/plain', t.key);
+            if (event.dataTransfer !== null) event.dataTransfer.effectAllowed = 'move';
+            setDrag({ from: t.key, over: null });
+          }}
+          onDragOver={(event) => {
+            if (drag === null) return;
+            event.preventDefault();
+            const box = event.currentTarget.getBoundingClientRect();
+            const half = event.clientX < box.left + box.width / 2 ? 'before' : 'after';
+            if (drag.over?.key !== t.key || drag.over.half !== half) setDrag({ ...drag, over: { key: t.key, half } });
+          }}
+          onDragLeave={(event) => {
+            const into = event.relatedTarget;
+            if (drag?.over?.key !== t.key || (into instanceof Node && event.currentTarget.contains(into))) return;
+            setDrag({ ...drag, over: null });
+          }}
+          onDrop={(event) => {
+            event.preventDefault();
+            drop();
+          }}
+          onDragEnd={() => {
+            setDrag(null);
+          }}
+        />
+      ))}
+    </>
+  );
+};
+
+type DragHandler = (event: TargetedDragEvent<HTMLDivElement>) => void;
+
 /** One repo tab: its label, the host's status while not connected, attention marks and a remove action. */
-const RepoTabButton = ({ client, view, tab, selected }: { client: HubClient; view: View; tab: RepoGroup; selected: boolean }) => {
+const RepoTabButton = ({
+  client,
+  view,
+  tab,
+  selected,
+  draggable,
+  mark,
+  onDragStart,
+  onDragOver,
+  onDragLeave,
+  onDrop,
+  onDragEnd,
+}: {
+  client: HubClient;
+  view: View;
+  tab: RepoGroup;
+  selected: boolean;
+  draggable: boolean;
+  /** The gap marked beside this tab while a tab is dragged over it. */
+  mark: 'before' | 'after' | null;
+  onDragStart: DragHandler;
+  onDragOver: DragHandler;
+  onDragLeave: DragHandler;
+  onDrop: DragHandler;
+  onDragEnd: DragHandler;
+}) => {
   const status = client.store.hosts.value.find((h) => h.idx === tab.host)?.status ?? null;
   const repos = client.store.repos.value;
   const terminals = tab.members.flatMap((m) => repos.get(repoKey(m.host, m.repo))?.terminals ?? []);
   const select = (): void => {
     view.selectRepo(tab);
   };
+  const dropClass = mark === null ? '' : ' drop-' + mark;
   return (
     <div
-      class={`repo-tab${selected ? ' active' : ''}`}
+      class={`repo-tab${selected ? ' active' : ''}${dropClass}`}
       role="tab"
       data-testid="repo-tab"
       title={tab.title}
       aria-selected={selected ? 'true' : 'false'}
       tabIndex={0}
+      draggable={draggable}
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+      onDragEnd={onDragEnd}
       onClick={select}
       onKeyDown={(event) => {
         if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
@@ -1745,9 +1840,7 @@ export const App = ({ client, manager, view }: AppProps): JSX.Element => {
   return (
     <div class="app">
       <div class="repo-tabs" role="tablist">
-        {view.tabs.value.map((t) => (
-          <RepoTabButton key={t.key} client={client} view={view} tab={t} selected={selected?.key === t.key} />
-        ))}
+        <RepoTabs client={client} view={view} selected={selected} />
         <button
           type="button"
           class="add-repo"

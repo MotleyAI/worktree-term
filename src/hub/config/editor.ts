@@ -23,6 +23,12 @@ export interface EditorEdit {
   command: string;
 }
 
+/** The outcome of a tab order edit: whether the file changed, and the tab order afterwards. */
+export interface TabOrderEdit {
+  changed: boolean;
+  order: string[];
+}
+
 export interface EditorHooks {
   /** Runs after an attempt computed its result and before it checks the file and replaces it. */
   beforeReplace?: (attempt: number) => void | Promise<void>;
@@ -69,7 +75,7 @@ const isObject = (value: unknown): value is JsonObject => typeof value === 'obje
 
 const stringsOf = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []);
 
-/** Edits the repos or port of one host, the presets or the editor command in `config.json`, keeping everything else as written; one edit at a time. */
+/** Edits the repos or port of one host, the presets, the editor command or the tab order in `config.json`, keeping everything else as written; one edit at a time. */
 export class ConfigEditor {
   private queue: Promise<unknown> = Promise.resolve();
 
@@ -188,6 +194,20 @@ export class ConfigEditor {
       },
     });
     return { changed, command: command ?? DEFAULT_EDITOR };
+  }
+
+  /** Replaces the tab order with `order`, or removes it from the file when `order` is empty. */
+  async setTabOrder(order: readonly string[]): Promise<TabOrderEdit> {
+    const { changed } = await this.edit<string[], string[] | typeof REMOVE>({
+      owner: (raw) => raw,
+      key: 'tabOrder',
+      current: (config) => config.tabOrder,
+      change: (current) => {
+        if (current.length === order.length && current.every((key, i) => key === order[i])) return null;
+        return order.length === 0 ? REMOVE : [...order];
+      },
+    });
+    return { changed, order: [...order] };
   }
 
   private names(host: string | null, entry: string, repo: string): boolean {

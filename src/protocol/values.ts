@@ -25,6 +25,8 @@ export const origin = z
   .min(1)
   .max(4096)
   .regex(/^[^\s\p{Cc}]+$/u);
+/** A repo tab group's key: `origin:<origin>` or `<host name>:<repo>`, opaque to the hub. */
+export const tabKey = z.string().min(1).max(4161);
 export const head = z
   .string()
   .regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)
@@ -102,3 +104,9 @@ export const MAX_VISIBLE = 4096;
 export const MAX_HOSTS = 64;
 export const MAX_HOST_REPOS = 256;
 export const MAX_PRESETS = 64;
+export const MAX_TAB_KEYS = 1024;
+/** An ordered list of distinct repo tab keys. */
+export const tabOrder = z
+  .array(tabKey)
+  .max(MAX_TAB_KEYS)
+  .refine((keys) => new Set(keys).size === keys.length, 'tab order repeats a key');

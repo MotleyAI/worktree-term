@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { makeRepo, sleep, waitUntil } from '../support/daemon-host.js';
@@ -631,5 +631,198 @@ describe('edits while a session awaits the browser’s hello', () => {
     expect(editorsOf(opening).at(-1)).toBe('code {path}');
     expect(presetsOf(opening).at(-1)).toEqual([SHELL, HTOP]);
     expect(opening.hosts()[0]?.repos).toEqual([fx.repo, added]);
+  });
+
+  it('sends the session a tab order set after its snapshot was read, after the snapshot’s order', async () => {
+    const opening = await fx.host.open(['wtd', `wtd.token.${fx.host.token()}`]);
+    await opening.waitFor('hello');
+    await sleep(300); // lets the hub read the opening session's snapshot
+    const editing = await fx.host.session();
+    expect((await editing.hubRequest({ t: 'setTabOrder', order: ['origin:github.com/acme/api'] })).m).toMatchObject({ t: 'done' });
+    opening.sendHello();
+    await opening.waitFor('tabOrder', (m) => m.order.length === 1);
+    expect(opening.messages.flatMap((m) => (m.t === 'tabOrder' ? [m.order] : []))).toEqual([[], ['origin:github.com/acme/api']]);
+  });
+});
+
+const API = 'origin:github.com/acme/api';
+const APP = 'origin:github.com/acme/app';
+
+/** The orders of every `tabOrder` message received since `from`. */
+const tabOrdersOf = (client: HubClient, from = 0): string[][] =>
+  client.messages.slice(from).flatMap((m) => (m.t === 'tabOrder' ? [m.order] : []));
+
+describe('tab order snapshots', () => {
+  it('sends an empty order without a tabOrder in config.json', async () => {
+    expect(tabOrdersOf(await fx.host.session())).toEqual([[]]);
+  });
+
+  it('sends the configured order exactly, in its order', async () => {
+    fx.host.writeConfig({ port: fx.host.port, repos: [fx.repo], tabOrder: [APP, 'box:/srv/api'] });
+    expect(tabOrdersOf(await fx.host.session())).toEqual([[APP, 'box:/srv/api']]);
+  });
+
+  it('sends keys naming no configured repo or host', async () => {
+    fx.host.writeConfig({ port: fx.host.port, repos: [fx.repo], tabOrder: ['origin:example.com/gone', 'nohost:/nowhere'] });
+    expect(tabOrdersOf(await fx.host.session())).toEqual([['origin:example.com/gone', 'nohost:/nowhere']]);
+  });
+
+  it('gives a new session a hand-edited order, leaving an open session unchanged', async () => {
+    const open = await fx.host.session();
+    fx.host.writeConfig({ port: fx.host.port, repos: [fx.repo], tabOrder: [APP] });
+    expect(tabOrdersOf(await fx.host.session())).toEqual([[APP]]);
+    await open.expectNone('tabOrder', () => true, 300);
+    expect(tabOrdersOf(open)).toEqual([[]]);
+  });
+
+  it('gives a new session an internal error and the last valid order after an invalid edit', async () => {
+    fx.host.writeConfig({ port: fx.host.port, repos: [fx.repo], tabOrder: [APP] });
+    expect(tabOrdersOf(await fx.host.session())).toEqual([[APP]]);
+    fx.host.writeConfig({ port: fx.host.port, repos: [fx.repo], tabOrder: [APP, APP] });
+    const client = await fx.host.open(['wtd', `wtd.token.${fx.host.token()}`]);
+    await client.handshake();
+    const error = await client.waitFor('error');
+    expect(error).toMatchObject({ req: null, host: null, code: 'internal' });
+    expect(error.message).toContain('tabOrder');
+    expect(tabOrdersOf(client)).toEqual([[APP]]);
+  });
+});
+
+describe('editing the tab order', () => {
+  it('stores the order in config.json, answers done, then sends it to every open session', async () => {
+    const a = await fx.host.session();
+    const b = await fx.host.session();
+    const [fromA, fromB] = [a.mark(), b.mark()];
+    expect(await a.hubRequest({ t: 'setTabOrder', order: [API, APP] })).toEqual({ from: 'hub', m: { t: 'done', req: 1 } });
+    for (const [client, from] of [
+      [a, fromA],
+      [b, fromB],
+    ] as const) {
+      expect((await client.waitFor('tabOrder', () => true, { from })).order).toEqual([API, APP]);
+    }
+    const doneAt = a.messages.findIndex((m, i) => i >= fromA && m.t === 'done');
+    const orderAt = a.messages.findIndex((m, i) => i >= fromA && m.t === 'tabOrder');
+    expect(doneAt).toBeLessThan(orderAt);
+    expect(configFile()).toEqual({ port: fx.host.port, repos: [fx.repo], tabOrder: [API, APP] });
+  });
+
+  it('replaces the stored order whole', async () => {
+    fx.host.writeConfig({ port: fx.host.port, repos: [fx.repo], tabOrder: ['a:/x', 'b:/y', 'c:/z'] });
+    const a = await fx.host.session();
+    const b = await fx.host.session();
+    const fromB = b.mark();
+    expect((await a.hubRequest({ t: 'setTabOrder', order: ['c:/z', 'a:/x'] })).m).toEqual({ t: 'done', req: 1 });
+    expect((await b.waitFor('tabOrder', () => true, { from: fromB })).order).toEqual(['c:/z', 'a:/x']);
+    expect(configFile()).toEqual({ port: fx.host.port, repos: [fx.repo], tabOrder: ['c:/z', 'a:/x'] });
+  });
+
+  it('answers done without sending tabOrder or touching the file for the order it holds', async () => {
+    fx.host.writeConfig({ port: fx.host.port, repos: [fx.repo], tabOrder: [APP, API] });
+    const before = readFileSync(fx.host.configPath, 'utf8');
+    const a = await fx.host.session();
+    const b = await fx.host.session();
+    const [fromA, fromB] = [a.mark(), b.mark()];
+    expect((await a.hubRequest({ t: 'setTabOrder', order: [APP, API] })).m).toEqual({ t: 'done', req: 1 });
+    await a.expectNone('tabOrder', () => true, 300);
+    await b.expectNone('tabOrder', () => true, 300);
+    expect([tabOrdersOf(a, fromA), tabOrdersOf(b, fromB)]).toEqual([[], []]);
+    expect(readFileSync(fx.host.configPath, 'utf8')).toBe(before);
+  });
+
+  it('answers done without sending tabOrder or touching the file for an empty order while none is stored', async () => {
+    const before = readFileSync(fx.host.configPath, 'utf8');
+    const client = await fx.host.session();
+    const from = client.mark();
+    expect((await client.hubRequest({ t: 'setTabOrder', order: [] })).m).toEqual({ t: 'done', req: 1 });
+    await client.expectNone('tabOrder', () => true, 300);
+    expect(tabOrdersOf(client, from)).toEqual([]);
+    expect(readFileSync(fx.host.configPath, 'utf8')).toBe(before);
+  });
+
+  it('creates no config.json for an empty order while there is none', async () => {
+    rmSync(fx.host.configPath);
+    const client = await fx.host.session();
+    expect((await client.hubRequest({ t: 'setTabOrder', order: [] })).m).toEqual({ t: 'done', req: 1 });
+    expect(existsSync(fx.host.configPath)).toBe(false);
+  });
+
+  it('removes the key for an empty order, keeping the rest as written, and sends the empty order to every open session', async () => {
+    fx.host.writeConfig({ port: fx.host.port, repos: [fx.repo], tabOrder: [APP] });
+    const a = await fx.host.session();
+    const b = await fx.host.session();
+    const fromB = b.mark();
+    expect((await a.hubRequest({ t: 'setTabOrder', order: [] })).m).toEqual({ t: 'done', req: 1 });
+    expect((await b.waitFor('tabOrder', () => true, { from: fromB })).order).toEqual([]);
+    expect(configFile()).toEqual({ port: fx.host.port, repos: [fx.repo] });
+  });
+
+  it('stores keys naming no repo of any host', async () => {
+    const client = await fx.host.session();
+    expect((await client.hubRequest({ t: 'setTabOrder', order: ['nohost:/nowhere', APP] })).m).toEqual({ t: 'done', req: 1 });
+    expect(configFile()).toEqual({ port: fx.host.port, repos: [fx.repo], tabOrder: ['nohost:/nowhere', APP] });
+  });
+
+  it('creates config.json owner-only to record the order when there was none', async () => {
+    rmSync(fx.host.configPath);
+    const client = await fx.host.session();
+    expect((await client.hubRequest({ t: 'setTabOrder', order: [APP] })).m).toEqual({ t: 'done', req: 1 });
+    expect(configFile()).toEqual({ tabOrder: [APP] });
+    expect(statSync(fx.host.configPath).mode & 0o777).toBe(0o600);
+  });
+
+  it.each([
+    ['an order', [APP]],
+    ['an empty order', []],
+  ])('refuses %s for an invalid config.json with internal, sending no tabOrder and leaving it unchanged', async (_name, order) => {
+    const a = await fx.host.session();
+    const b = await fx.host.session();
+    const [fromA, fromB] = [a.mark(), b.mark()];
+    writeFileSync(fx.host.configPath, JSON.stringify({ port: fx.host.port, tabOrder: [API], theme: 'dark' }));
+    const before = readFileSync(fx.host.configPath, 'utf8');
+    const reply = await a.hubRequest({ t: 'setTabOrder', order });
+    expect(reply).toMatchObject({ from: 'hub', m: { t: 'error', req: 1, host: null, code: 'internal' } });
+    expect(reply.m.t === 'error' ? reply.m.message : '').toContain('theme');
+    expect(readFileSync(fx.host.configPath, 'utf8')).toBe(before);
+    await a.expectNone('tabOrder', () => true, 300);
+    await b.expectNone('tabOrder', () => true, 300);
+    expect([tabOrdersOf(a, fromA), tabOrdersOf(b, fromB)]).toEqual([[], []]);
+  });
+
+  it('gives a new session the stored order, also across a hub restart', async () => {
+    const client = await fx.host.session();
+    expect((await client.hubRequest({ t: 'setTabOrder', order: [API, APP] })).m).toEqual({ t: 'done', req: 1 });
+    expect(tabOrdersOf(await fx.host.session())).toEqual([[API, APP]]);
+    await restartHub({});
+    expect(tabOrdersOf(await fx.host.session())).toEqual([[API, APP]]);
+  });
+
+  it('applies a tab order edit and a preset edit made at the same time, losing neither', async () => {
+    const client = await fx.host.session();
+    const replies = await Promise.all([
+      client.hubRequest({ t: 'setTabOrder', order: [API, APP] }),
+      client.hubRequest({ t: 'removePreset', name: 'codex' }),
+    ]);
+    expect(replies.map((r) => r.m.t)).toEqual(['done', 'done']);
+    expect(configFile()).toEqual({ port: fx.host.port, repos: [fx.repo], tabOrder: [API, APP], presets: [SHELL, CLAUDE] });
+  });
+
+  it('sends no tabOrder after a repo, preset or editor edit', async () => {
+    const added = makeRepo(join(fx.host.dir, 'added'));
+    const client = await fx.host.session();
+    await connected(client);
+    const from = client.mark();
+    expect((await client.hubRequest({ t: 'addRepo', host: 0, repo: added })).m).toEqual({ t: 'done', req: 1 });
+    expect((await client.hubRequest({ t: 'removePreset', name: 'codex' })).m).toEqual({ t: 'done', req: 2 });
+    expect((await client.hubRequest({ t: 'setEditor', command: 'code {path}' })).m).toEqual({ t: 'done', req: 3 });
+    await client.waitFor('editor', () => true, { from });
+    await client.expectNone('tabOrder', () => true, 300);
+  });
+
+  it('rejects a setTabOrder listing a key twice as a bad message, leaving config.json unchanged', async () => {
+    const before = readFileSync(fx.host.configPath, 'utf8');
+    const client = await fx.host.session();
+    client.sendJson({ t: 'setTabOrder', req: 1, order: [APP, APP] });
+    expect(await client.waitFor('error')).toMatchObject({ code: 'bad-message' });
+    expect(readFileSync(fx.host.configPath, 'utf8')).toBe(before);
   });
 });

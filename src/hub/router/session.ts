@@ -12,7 +12,15 @@ import {
   type Preset,
   type RepoMember,
 } from '../../protocol/index.js';
-import { ConfigError, effectivePresets, type ConfigSnapshot, type EditorEdit, type PresetEdit, type RepoEdit } from '../config/index.js';
+import {
+  ConfigError,
+  effectivePresets,
+  type ConfigSnapshot,
+  type EditorEdit,
+  type PresetEdit,
+  type RepoEdit,
+  type TabOrderEdit,
+} from '../config/index.js';
 import type { DaemonEndpoint, EditorOutcome, Link, WorktreeMount } from '../links/index.js';
 import type { HostCoordinator } from './coordinator.js';
 import { hostKey, hostTransition, initialHostState, retryDelay, type HostEvent, type HostState } from './hosts.js';
@@ -100,6 +108,10 @@ export interface SessionContext {
   editEditor: (command: string | null) => Promise<EditorEdit>;
   /** Shows the editor command after an edit to every session. */
   editorEdited: (command: string) => void;
+  /** Replaces the tab order in the configuration, or removes it when empty. */
+  editTabOrder: (order: readonly string[]) => Promise<TabOrderEdit>;
+  /** Shows the tab order after an edit to every session. */
+  tabOrderEdited: (order: string[]) => void;
   /** Starts editor `command` for `worktree` on this machine. */
   openEditor: (command: string, worktree: string) => Promise<EditorOutcome>;
   /** Mounts the remote worktree `target`, then starts editor `command` on its mount point. */
@@ -311,11 +323,12 @@ export class Session {
     this.editor = snapshot.config.editor;
   }
 
-  /** Sends the configuration problem, if any, the presets, the editor command and the hosts, then connects every host. */
+  /** Sends the configuration problem, if any, the presets, the editor command, the tab order and the hosts, then connects every host. */
   start(): void {
     if (this.snapshot.problem !== null) this.error(null, null, 'internal', `invalid configuration: ${this.snapshot.problem}`);
     this.message({ t: 'presets', presets: effectivePresets(this.snapshot.config) });
     this.message({ t: 'editor', command: this.editor });
+    this.message({ t: 'tabOrder', order: this.snapshot.config.tabOrder });
     this.hostsChanged();
     for (const host of this.hosts) host.connect();
   }
@@ -361,7 +374,14 @@ export class Session {
         this.editPresets(message.req, { t: 'move', name: message.name, to: message.to });
         return;
       case 'setEditor':
-        this.setEditor(message.req, message.command);
+        this.configEdit(message.req, this.context.editEditor(message.command), (result) => {
+          this.context.editorEdited(result.command);
+        });
+        return;
+      case 'setTabOrder':
+        this.configEdit(message.req, this.context.editTabOrder(message.order), (result) => {
+          this.context.tabOrderEdited(result.order);
+        });
         return;
       case 'openEditor':
         this.openEditor(message.req, message.host, message.worktree);
@@ -374,6 +394,11 @@ export class Session {
     if (this.closed) return;
     this.editor = command;
     this.message({ t: 'editor', command });
+  }
+
+  /** Sends the tab order after an edit. */
+  showTabOrder(order: string[]): void {
+    if (!this.closed) this.message({ t: 'tabOrder', order });
   }
 
   /** Sends presets changed by an edit, with this session's effective limits. */
@@ -653,24 +678,17 @@ export class Session {
 
   /** Edits the presets, answering `done` and showing the result to every session, or `internal` naming the refusal. */
   private editPresets(req: number, edit: Parameters<SessionContext['editPresets']>[0]): void {
-    this.context.editPresets(edit).then(
-      (result) => {
-        this.message({ t: 'done', req });
-        if (result.changed) this.context.presetsEdited(result.presets);
-      },
-      (error: unknown) => {
-        const text = error instanceof Error ? error.message : String(error);
-        this.error(req, null, 'internal', error instanceof ConfigError ? `cannot edit the configuration: ${text}` : text);
-      },
-    );
+    this.configEdit(req, this.context.editPresets(edit), (result) => {
+      this.context.presetsEdited(result.presets);
+    });
   }
 
-  /** Edits the editor command, answering `done` and showing the result to every session, or `internal` naming the refusal. */
-  private setEditor(req: number, command: string | null): void {
-    this.context.editEditor(command).then(
+  /** Answers a configuration edit with `done`, then runs `changed` if it changed the file, or answers `internal` naming the refusal. */
+  private configEdit<R extends { changed: boolean }>(req: number, edit: Promise<R>, changed: (result: R) => void): void {
+    edit.then(
       (result) => {
         this.message({ t: 'done', req });
-        if (result.changed) this.context.editorEdited(result.command);
+        if (result.changed) changed(result);
       },
       (error: unknown) => {
         const text = error instanceof Error ? error.message : String(error);

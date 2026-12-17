@@ -147,6 +147,12 @@ export class Router {
           session.showEditor(command);
         });
       },
+      editTabOrder: (order) => this.editor.setTabOrder(order),
+      tabOrderEdited: (order) => {
+        this.broadcast((session) => {
+          session.showTabOrder(order);
+        });
+      },
       openEditor: (command, worktree) => this.launcher.launch(command, worktree),
       openRemoteEditor: async (command, target) => {
         const mounted = await this.mounts.mount(target);

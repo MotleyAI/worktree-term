@@ -15,7 +15,10 @@ export interface WatchTarget {
   recursive: boolean;
 }
 
-export type Derived = { ok: true; change: ChangeStatus | null; targets: readonly WatchTarget[] } | { ok: false; error: string };
+/** A failure carries `targets` when they were found before it. */
+export type Derived =
+  | { ok: true; change: ChangeStatus | null; targets: readonly WatchTarget[] }
+  | { ok: false; error: string; targets?: readonly WatchTarget[] };
 
 export type Derive = (worktree: Worktree, signal: AbortSignal) => Promise<Derived>;
 
@@ -141,7 +144,7 @@ export const createDerive =
     try {
       return entry(await archivedState(gitIn(run, wt, signal), branch, id, folders.archived));
     } catch (error) {
-      if (error instanceof GitFailure) return { ok: false, error: error.message };
+      if (error instanceof GitFailure) return { ok: false, error: error.message, targets };
       throw error;
     }
   };

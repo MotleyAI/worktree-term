@@ -19,7 +19,7 @@ On every new connection the daemon SHALL send `hello` with `protocol` equal to `
 ## ADDED Requirements
 
 ### Requirement: OpenSpec change status
-The daemon SHALL report for each watched repo the state of the OpenSpec change of each worktree's branch, derived only from that worktree's files and the repo's local git data, never from the network. A branch's change id SHALL be the branch name with its first `/`-terminated segment removed when it contains a `/`, and every `_` replaced by `-`; the id SHALL be looked up only when it is 1–255 characters matching `^[a-z0-9]+(-[a-z0-9]+)*$`. In the worktree, the change's active folder SHALL be the directory `openspec/changes/<id>/` and its archived folder the directory `openspec/changes/archive/<date>-<id>/` whose `<date>` is `YYYY-MM-DD`, the greatest such name when there are several. A worktree SHALL have no entry when it is detached or bare, it has no `openspec/` directory, its id is not looked up, or neither folder exists.
+The daemon SHALL report for each watched repo the state of the OpenSpec change of each worktree's branch, derived only from that worktree's files and the repo's local git data, never from the network. A branch's change id SHALL be the branch name with its first `/`-terminated segment removed when it contains a `/`, and every `_` replaced by `-`; the id SHALL be looked up only when it is 1–255 characters matching `^[a-z0-9]+(-[a-z0-9]+)*$` and is not `archive`. In the worktree, the change's active folder SHALL be the directory `openspec/changes/<id>/` and its archived folder the directory `openspec/changes/archive/<date>-<id>/` whose `<date>` is `YYYY-MM-DD`, the greatest such name when there are several. A worktree SHALL have no entry when it is detached or bare, it has no `openspec/` directory, its id is not looked up, or neither folder exists.
 
 A worktree's `state` SHALL be: `conflict` when both folders exist; `active` when only the active folder exists, with `tasks` counting the lines of its `tasks.md` that match `^\s*[-*] \[[ xX]\] ` as `total` and those with `x` or `X` as `done` (both 0 without the file), whatever its size; otherwise, with the change paths being `openspec/specs`, the active folder and the archived folder: `uncommitted` when git reports any change to the change paths in the working tree or index, untracked files included; else `archived` when the branch's push ref exists and HEAD and it hold the same content at the change paths, the push ref being the one git resolves or, when git resolves none because `push.default` is `simple` or unset and the branch's push remote `<r>` is set and is not its upstream's remote, `refs/remotes/<r>/<b>`, as `git push` then pushes; or, without a push ref, when the default branch (`refs/remotes/<r>/HEAD`) of the branch's remote `<r>` (`branch.<b>.pushRemote`, else `remote.pushDefault`, else `branch.<b>.remote`, else `origin`) exists, holds the archived folder and lacks the active folder; else `unpushed`. The daemon's own git commands SHALL NOT write to the repository, its index included.
 
@@ -49,6 +49,10 @@ The daemon SHALL keep each watched repo's states in memory while it is watched. 
 
 #### Scenario: Invalid id not looked up
 - **WHEN** a worktree is on branch `egor/DEV-3-Baz` and has `openspec/changes/DEV-3-Baz/`
+- **THEN** `changeStatus` lists no entry for it
+
+#### Scenario: Reserved id not looked up
+- **WHEN** a worktree is on branch `egor/archive` and `openspec/changes/archive/` holds archived changes
 - **THEN** `changeStatus` lists no entry for it
 
 #### Scenario: Both folders present

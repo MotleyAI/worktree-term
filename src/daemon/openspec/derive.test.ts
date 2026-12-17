@@ -545,9 +545,11 @@ describe('git calls', () => {
     expect(callsOf('diff')).toEqual([]);
   });
 
-  it.each(['fail', 'timeout'] as const)('fail the derivation when status ends in %s', async (outcome) => {
+  it.each(['fail', 'timeout'] as const)('fail the derivation when status ends in %s, keeping its watch targets', async (outcome) => {
     world.statusFails = outcome;
-    expect((await derive()).ok).toBe(false);
+    const derived = await derive();
+    expect(derived.ok).toBe(false);
+    expect(derived.targets).toContainEqual({ path: join(wt, ARCHIVED_PATH), recursive: true });
   });
 });
 

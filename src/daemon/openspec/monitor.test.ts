@@ -307,6 +307,16 @@ describe('failures', () => {
     expect(derivesOf(A.path)).toHaveLength(3);
   });
 
+  it('install the watches a failed first computation found, and recompute on their events', async () => {
+    watchRepo(REPO, [A]);
+    await flush();
+    await settle(A.path, { ok: false, error: 'git status timed out', targets: targetsOf(A.path) });
+    fire(`${A.path}/openspec`);
+    await flush(DEBOUNCE_MS);
+    await settle(A.path, ok(active(A.path), targetsOf(A.path)));
+    expect(sentLists()).toEqual([[], [active(A.path)]]);
+  });
+
   it('log a watch that cannot be installed once per repo, the others working', async () => {
     failing = new Set([`${A.path}/openspec`, `${B.path}/openspec`]);
     watchRepo(REPO, [A, B, C]);

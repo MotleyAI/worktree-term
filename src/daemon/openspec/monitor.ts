@@ -151,16 +151,19 @@ export const createChanges = ({ derive, repoTargets, watch, log, debounceMs }: C
 
   const finish = (tree: Tree, generation: number, result: Derived): void => {
     if (closed || tree.gone) return;
+    const current = generation === tree.generation;
     if (!result.ok) {
       log(`change status of ${tree.worktree.path} in ${tree.repo.repo} failed: ${result.error}`);
       tree.derived = true;
-    } else if (generation === tree.generation) {
+    } else if (current) {
       tree.entry = result.change;
       tree.derived = true;
+    } else return;
+    if (current && result.targets !== undefined) {
       reconcile(tree.repo, tree.watches, result.targets, () => {
         event(tree);
       });
-    } else return;
+    }
     publish(tree.repo);
   };
 

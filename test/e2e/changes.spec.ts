@@ -150,7 +150,7 @@ test.describe('OpenSpec change icons', () => {
     await changeIcon(page, wt).click();
     await expect(page.locator(worktreeEntry(wt))).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator(worktreeEntry(repo))).toHaveAttribute('aria-selected', 'false');
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(300); // NOSONAR(S2925) — absence check: nothing to synchronise on
     expect(opened).toEqual([]);
   });
 

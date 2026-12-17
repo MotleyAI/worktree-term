@@ -132,6 +132,9 @@ const latest = (client: DaemonClient, wt: string): ChangeStatus['state'] | undef
   return last === undefined ? undefined : entry(last.changes, wt)?.state;
 };
 
+/** The entry of `worktree` once its change is archived, in `state`. */
+const settled = (worktree: string, state: ChangeStatus['state'], id = ID): ChangeStatus => ({ worktree, id, state, tasks: null });
+
 const typesSince = (client: DaemonClient, from: number): string[] => client.messages.slice(from).map((m) => m.t);
 
 /** Waits until the daemon ran a lockless `git status` in `cwd` beyond the `seen` it had run. */
@@ -188,12 +191,14 @@ describe('active changes', () => {
     git(repo, 'worktree', 'add', '-q', '--detach', detached, BRANCH);
     const invalid = addWorktree(repo, join(host.dir, 'wt-invalid'), 'egor/DEV-3-Baz');
     write(join(activeDir(invalid, 'DEV-3-Baz'), 'tasks.md'), '- [ ] a\n');
+    const reserved = addWorktree(repo, join(host.dir, 'wt-archive'), 'egor/archive');
+    write(join(archivedDir(reserved, 'dev-9-old'), 'tasks.md'), '- [x] a\n');
     await start();
     const client = await host.client();
     await client.watch(repo);
     const m = await statuses(client, 0, (cs) => entry(cs, wt) !== undefined);
     expect(m.changes.map((c) => c.worktree)).toEqual([wt]);
-    expect([noFolder, noOpenspec, realpathSync(detached), invalid].every((p) => entry(m.changes, p) === undefined)).toBe(true);
+    expect([noFolder, noOpenspec, realpathSync(detached), invalid, reserved].every((p) => entry(m.changes, p) === undefined)).toBe(true);
   });
 
   it('reports a conflict when both the active and an archived folder exist', async () => {
@@ -227,7 +232,7 @@ describe('archived changes', () => {
     await becomes(client, 0, wt, 'uncommitted', FIRST_MS);
     const from = client.mark();
     commit(wt, 'merge the specs', 'openspec/specs');
-    await becomes(client, from, wt, 'unpushed');
+    expect(await becomes(client, from, wt, 'unpushed')).toEqual(settled(wt, 'unpushed'));
   });
 
   it('reports unpushed within 1 s of committing the archive, and archived within 1 s of the push', async () => {
@@ -243,7 +248,7 @@ describe('archived changes', () => {
     await becomes(client, from, wt, 'unpushed');
     from = client.mark();
     git(wt, 'push', '-q', 'origin', BRANCH);
-    await becomes(client, from, wt, 'archived');
+    expect(await becomes(client, from, wt, 'archived')).toEqual(settled(wt, 'archived'));
   });
 
   it('stays archived after an unrelated commit that is not pushed', async () => {
@@ -267,7 +272,7 @@ describe('archived changes', () => {
     const client = await watched();
     const from = client.mark();
     appendFileSync(join(archivedDir(wt), 'tasks.md'), '- [x] late\n');
-    await becomes(client, from, wt, 'uncommitted');
+    expect(await becomes(client, from, wt, 'uncommitted')).toEqual(settled(wt, 'uncommitted'));
   });
 
   it('reports archived when pushed to its push remote while origin is behind', async () => {
@@ -281,7 +286,7 @@ describe('archived changes', () => {
     await start();
     const client = await host.client();
     await client.watch(repo);
-    await becomes(client, 0, wt, 'archived', FIRST_MS);
+    expect(await becomes(client, 0, wt, 'archived', FIRST_MS)).toEqual(settled(wt, 'archived'));
   });
 
   it('reports archived for a merged branch deleted on its remote and pruned', async () => {
@@ -292,7 +297,7 @@ describe('archived changes', () => {
     await start();
     const client = await host.client();
     await client.watch(repo);
-    await becomes(client, 0, wt, 'archived', FIRST_MS);
+    expect(await becomes(client, 0, wt, 'archived', FIRST_MS)).toEqual(settled(wt, 'archived'));
   });
 
   it('reports unpushed for a branch never pushed', async () => {
@@ -302,7 +307,7 @@ describe('archived changes', () => {
     await start();
     const client = await host.client();
     await client.watch(repo);
-    await becomes(client, 0, wt, 'unpushed', FIRST_MS);
+    expect(await becomes(client, 0, wt, 'unpushed', FIRST_MS)).toEqual(settled(wt, 'unpushed'));
   });
 
   it('derives the state from the newest archive', async () => {
@@ -315,7 +320,7 @@ describe('archived changes', () => {
     await start();
     const client = await host.client();
     await client.watch(repo);
-    await becomes(client, 0, wt, 'archived', FIRST_MS);
+    expect(await becomes(client, 0, wt, 'archived', FIRST_MS)).toEqual(settled(wt, 'archived'));
   });
 
   it('follows commit and push in a reftable repository', async () => {
@@ -352,7 +357,7 @@ describe('git state', () => {
     await start();
     const client = await host.client();
     await client.watch(repo);
-    await becomes(client, 0, repo, 'unpushed', FIRST_MS);
+    expect(await becomes(client, 0, repo, 'unpushed', FIRST_MS)).toEqual(settled(repo, 'unpushed', 'dev-6-main'));
     for (const cwd of [repo, wt]) {
       const from = client.mark();
       write(join(cwd, 'openspec', 'specs', 'new', 'spec.md'), '# New\n');

@@ -12,7 +12,7 @@ export interface GitShimCall {
   args: string[];
 }
 
-const realGit = (): string => execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+const realGit = (): string => execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
 
 /** A `git` first on PATH that records every run and hangs or fails the ones passing `--no-optional-locks` when told, except in one directory. */
 export class GitShim {
@@ -32,7 +32,7 @@ export class GitShim {
     this.behave('pass');
     const script = [
       '#!/bin/sh',
-      `printf '%s\\0%s\\n' "$(pwd -P)" "$(printf '%s\\037' "$@")" >> '${this.calls_}'`,
+      String.raw`printf '%s\0%s\n' "$(pwd -P)" "$(printf '%s\037' "$@")" >> '${this.calls_}'`,
       `mode=$(sed -n 1p '${this.mode}')`,
       `except=$(sed -n 2p '${this.mode}')`,
       'case " $* " in',

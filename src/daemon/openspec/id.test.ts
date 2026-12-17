@@ -26,6 +26,8 @@ describe('changeIdOf', () => {
     '',
     'a/b/c',
     `egor/${'a'.repeat(256)}`,
+    'egor/archive',
+    'archive',
   ])('looks up no id for branch %j', (branch) => {
     expect(changeIdOf(branch)).toBeNull();
   });

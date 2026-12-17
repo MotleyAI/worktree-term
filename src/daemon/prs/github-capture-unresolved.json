@@ -1,0 +1,168 @@
+{
+  "data": {
+    "repository": {
+      "nameWithOwner": "MotleyAI/slayer",
+      "r1": {
+        "all": {
+          "nodes": [
+            {
+              "number": 779,
+              "url": "https://github.com/MotleyAI/slayer/pull/779",
+              "state": "MERGED",
+              "isDraft": false,
+              "updatedAt": "2026-12-16T13:36:46Z",
+              "mergeable": "UNKNOWN",
+              "reviewDecision": null,
+              "headRepository": {
+                "nameWithOwner": "MotleyAI/slayer"
+              },
+              "repository": {
+                "nameWithOwner": "MotleyAI/slayer"
+              },
+              "commits": {
+                "nodes": [
+                  {
+                    "commit": {
+                      "statusCheckRollup": {
+                        "state": "SUCCESS"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "open": {
+          "nodes": []
+        }
+      },
+      "r2": null,
+      "n0": {
+        "nodes": [
+          {
+            "number": 768,
+            "url": "https://github.com/MotleyAI/slayer/pull/768",
+            "state": "MERGED",
+            "isDraft": false,
+            "updatedAt": "2026-12-15T13:06:29Z",
+            "mergeable": "UNKNOWN",
+            "reviewDecision": null,
+            "headRepository": {
+              "nameWithOwner": "anismiles/slayer"
+            },
+            "repository": {
+              "nameWithOwner": "MotleyAI/slayer"
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "o0": {
+        "nodes": []
+      },
+      "n1": {
+        "nodes": [
+          {
+            "number": 779,
+            "url": "https://github.com/MotleyAI/slayer/pull/779",
+            "state": "MERGED",
+            "isDraft": false,
+            "updatedAt": "2026-12-16T13:36:46Z",
+            "mergeable": "UNKNOWN",
+            "reviewDecision": null,
+            "headRepository": {
+              "nameWithOwner": "MotleyAI/slayer"
+            },
+            "repository": {
+              "nameWithOwner": "MotleyAI/slayer"
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "o1": {
+        "nodes": []
+      },
+      "n2": {
+        "nodes": []
+      },
+      "o2": {
+        "nodes": []
+      },
+      "parent": null
+    },
+    "f0": {
+      "nameWithOwner": "anismiles/slayer",
+      "r0": {
+        "all": {
+          "nodes": [
+            {
+              "number": 768,
+              "url": "https://github.com/MotleyAI/slayer/pull/768",
+              "state": "MERGED",
+              "isDraft": false,
+              "updatedAt": "2026-12-15T13:06:29Z",
+              "mergeable": "UNKNOWN",
+              "reviewDecision": null,
+              "headRepository": {
+                "nameWithOwner": "anismiles/slayer"
+              },
+              "repository": {
+                "nameWithOwner": "MotleyAI/slayer"
+              },
+              "commits": {
+                "nodes": [
+                  {
+                    "commit": {
+                      "statusCheckRollup": {
+                        "state": "SUCCESS"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "open": {
+          "nodes": []
+        }
+      }
+    },
+    "f1": null
+  },
+  "errors": [
+    {
+      "type": "NOT_FOUND",
+      "path": ["f1"],
+      "locations": [
+        {
+          "line": 26,
+          "column": 3
+        }
+      ],
+      "message": "Could not resolve to a Repository with the name 'anismiles/wtd-no-such-repo'."
+    }
+  ]
+}

@@ -55,7 +55,7 @@ const boxOf = async (locator: Locator): Promise<{ x: number; y: number; width: n
 
 /** Whether the page received, since `from`, a `changeStatus` of `repo` saying it uses no OpenSpec. */
 const withoutOpenspec = (wire: WireRecorder, repo: string, from: number): boolean =>
-  wire.receivedFromHost(LOCAL, from).some((m) => m.t === 'changeStatus' && m.repo === repo && m.openspec === false);
+  wire.receivedFromHost(LOCAL, from).some((m) => m.t === 'changeStatus' && m.repo === repo && !m.openspec);
 
 /** Storage keys the page wrote before the change filters existed. */
 const KNOWN_KEYS = [

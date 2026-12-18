@@ -380,8 +380,15 @@ describe('HubStore pull request statuses', () => {
 describe('HubStore change statuses', () => {
   const CHANGE: ChangeStatus = { worktree: WT, id: 'dev-1-foo', state: 'active', tasks: { done: 7, total: 9 } };
   const changeStatus = (changes: ChangeStatus[], repo = REPO, openspec = true) => ({ t: 'changeStatus', repo, changes, openspec }) as const;
-  const repoState = (worktrees: Worktree[] = [worktree(REPO)]) =>
-    ({ t: 'repoState', repo: REPO, origin: null, worktrees, terminals: [], checked: [], layouts: [] }) as const;
+  const repoState = (worktrees: Worktree[] = [worktree(REPO)]) => ({
+    t: 'repoState' as const,
+    repo: REPO,
+    origin: null,
+    worktrees,
+    terminals: [],
+    checked: [],
+    layouts: [],
+  });
 
   it('has none before a changeStatus', () => {
     expect(watched().repo(0, REPO)?.changes).toEqual([]);

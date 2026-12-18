@@ -1,5 +1,6 @@
 import type { Terminal, Worktree } from '../../protocol/index.js';
 import { SHORT_HEAD, worktreeLabel } from '../client/index.js';
+import { CHANGE_KINDS, type ChangeKind } from './changes.js';
 
 export { worktreeLabel };
 
@@ -29,6 +30,15 @@ export type RepoFilters = Readonly<Record<string, string>>;
 /** Each repo's name search by repo key; a repo without an entry searches nothing. */
 export type RepoSearches = Readonly<Record<string, string>>;
 
+/** Each tab's change filter kinds that are on, in toggle order, by tab key; a tab without an entry has every kind off. */
+export type RepoChangeFilters = Readonly<Record<string, readonly ChangeKind[]>>;
+
+/** The change filter kinds that are on and how to tell a row's kind; no kind on lists every row. */
+export interface ChangeFilter {
+  on: readonly ChangeKind[];
+  kindOf: (row: RowId) => ChangeKind;
+}
+
 /** `record` with the repo `key` set to `value`; null drops its entry. */
 const withEntry = (record: Readonly<Record<string, string>>, key: string, value: string | null): Readonly<Record<string, string>> => {
   const rest = Object.fromEntries(Object.entries(record).filter(([k]) => k !== key));
@@ -48,6 +58,38 @@ export const searchOf = (searches: RepoSearches, key: string): string => searche
 /** `searches` with the repo `key` set to `search`; an empty search drops its entry. */
 export const withSearch = (searches: RepoSearches, key: string, search: string): RepoSearches =>
   withEntry(searches, key, search === '' ? null : search);
+
+/** The change filter kinds that are on in the tab `key`. */
+export const changeFilterOf = (filters: RepoChangeFilters, key: string): readonly ChangeKind[] => filters[key] ?? [];
+
+/** `filters` with `kind` turned `on` in the tab `key`; a tab left with no kind on loses its entry. */
+export const withChangeFilter = (filters: RepoChangeFilters, key: string, kind: ChangeKind, on: boolean): RepoChangeFilters => {
+  const current = changeFilterOf(filters, key);
+  const kinds = CHANGE_KINDS.filter((k) => (k === kind ? on : current.includes(k)));
+  const rest = Object.fromEntries(Object.entries(filters).filter(([k]) => k !== key));
+  return kinds.length === 0 ? rest : { ...rest, [key]: kinds };
+};
+
+const KIND_SET: ReadonlySet<unknown> = new Set(CHANGE_KINDS);
+
+const isKindList = (value: unknown): value is ChangeKind[] => Array.isArray(value) && value.every((v) => KIND_SET.has(v));
+
+/** The stored change filters; a malformed value reads as all off, a malformed tab entry as that tab's kinds all off. */
+export const parseChangeFilters = (stored: string | null): RepoChangeFilters => {
+  let value: unknown;
+  try {
+    value = JSON.parse(stored ?? '{}');
+  } catch (error) {
+    if (error instanceof SyntaxError) return {};
+    throw error;
+  }
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([key, kinds]: [string, unknown]) =>
+      isKindList(kinds) && kinds.length > 0 ? [[key, CHANGE_KINDS.filter((k) => kinds.includes(k))]] : [],
+    ),
+  );
+};
 
 /** Whether `label` contains `search`, trimmed, ignoring case; a blank search matches every label. */
 export const matchesSearch = (label: string, search: string): boolean => label.toLowerCase().includes(search.trim().toLowerCase());
@@ -126,13 +168,18 @@ const sameRow = (a: RowId, b: RowId | null): boolean => b !== null && a.host ===
 export const groupRows = (members: readonly { host: number; state: Parameters<typeof sidebarEntries>[0] }[]): SidebarRow[] =>
   members.flatMap(({ host, state }) => sidebarEntries(state).map((entry) => ({ ...entry, host })));
 
-/** The rows the switches and the name search show; the selected row is always shown. */
+const passesChanges = (row: RowId, changes: ChangeFilter | undefined): boolean =>
+  changes === undefined || changes.on.length === 0 || changes.on.includes(changes.kindOf(row));
+
+/** The rows the switches, the change filters and the name search show; the selected row is always shown. */
 export const visibleRows = <R extends SidebarRow>(
   rows: readonly R[],
   filter: WorktreeFilter,
   search: string,
   selected: RowId | null,
-): R[] => rows.filter((r) => sameRow(r, selected) || (passesFilter(r, filter) && matchesSearch(r.label, search)));
+  changes?: ChangeFilter,
+): R[] =>
+  rows.filter((r) => sameRow(r, selected) || (passesFilter(r, filter) && passesChanges(r, changes) && matchesSearch(r.label, search)));
 
 /** The row selected without a stored selection: the first the switches show, else the first row. */
 export const defaultRow = (rows: readonly SidebarRow[], filter: WorktreeFilter): RowId | null => {

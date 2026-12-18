@@ -16,6 +16,8 @@ export interface RepoState {
   prs: readonly PrStatus[];
   /** The OpenSpec change statuses the daemon last sent, by worktree. */
   changes: readonly ChangeStatus[];
+  /** Whether the daemon last reported that a non-bare worktree has an `openspec/` directory. */
+  openspec: boolean;
   /** Why the repo's watch failed, if it did. */
   error: { code: string; message: string } | null;
 }
@@ -31,7 +33,16 @@ export const worktreeLabel = (worktree: Worktree): string => {
   return worktree.detached && worktree.head !== null ? `${dir} @ ${worktree.head.slice(0, SHORT_HEAD)}` : dir;
 };
 
-const EMPTY: RepoState = { worktrees: [], terminals: [], checked: [], layouts: new Map(), prs: [], changes: [], error: null };
+const EMPTY: RepoState = {
+  worktrees: [],
+  terminals: [],
+  checked: [],
+  layouts: new Map(),
+  prs: [],
+  changes: [],
+  openspec: false,
+  error: null,
+};
 
 export const repoKey = (host: number, repo: string): string => `${String(host)}:${repo}`;
 
@@ -181,6 +192,7 @@ export class HubStore {
           layouts: new Map(m.layouts.map((l) => [l.worktree, l.layout])),
           prs: [],
           changes: [],
+          openspec: false,
           error: null,
         }));
         return;
@@ -191,7 +203,8 @@ export class HubStore {
         if (this.repo(host, m.repo) !== null) this.update(host, m.repo, (state) => ({ ...state, prs: m.prs }));
         return;
       case 'changeStatus':
-        if (this.repo(host, m.repo) !== null) this.update(host, m.repo, (state) => ({ ...state, changes: m.changes }));
+        if (this.repo(host, m.repo) !== null)
+          this.update(host, m.repo, (state) => ({ ...state, changes: m.changes, openspec: m.openspec }));
         return;
       case 'termCreated':
         this.inRepoOf(host, m.term.worktree, (state) =>

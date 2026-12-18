@@ -182,6 +182,15 @@ describe('active changes', () => {
     expect(entry(m.changes, wt)).toEqual({ worktree: wt, id: 'dev-2-bar', state: 'active', tasks: { done: 0, total: 1 } });
   });
 
+  it('collapses runs of separators in the id', async () => {
+    const wt = changeWorktree('egor/dev-4-with-__x_-y', 'dev-4-with-x-y', '- [ ] a\n');
+    await start();
+    const client = await host.client();
+    await client.watch(repo);
+    const m = await statuses(client, 0, (cs) => entry(cs, wt) !== undefined);
+    expect(entry(m.changes, wt)).toEqual({ worktree: wt, id: 'dev-4-with-x-y', state: 'active', tasks: { done: 0, total: 1 } });
+  });
+
   it('lists no entry without openspec, without a folder, detached, or for an id not looked up', async () => {
     const wt = changeWorktree();
     const noFolder = addWorktree(repo, join(host.dir, 'wt-none'), 'egor/dev-4-none');

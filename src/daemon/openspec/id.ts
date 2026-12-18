@@ -7,6 +7,6 @@ const RESERVED = 'archive';
 export const changeIdOf = (branch: string | null): string | null => {
   if (branch === null) return null;
   const slash = branch.indexOf('/');
-  const id = (slash < 0 ? branch : branch.slice(slash + 1)).replaceAll('_', '-');
+  const id = (slash < 0 ? branch : branch.slice(slash + 1)).replaceAll('_', '-').replaceAll(/-+/g, '-');
   return id.length <= MAX_ID && CHANGE_ID.test(id) && id !== RESERVED ? id : null;
 };

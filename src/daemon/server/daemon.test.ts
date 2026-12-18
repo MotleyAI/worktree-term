@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,6 +21,17 @@ const worktrees: Worktree[] = [
 ];
 const ANY_REQ: unknown = expect.any(Number);
 const NO_RISK: WorktreeRisks = { bases: ['main', 'origin/main'], ahead: 0, fetchFailed: [], changes: 0 };
+
+type ContainerOutcome = Awaited<ReturnType<DaemonServices['removeContainers']>>;
+
+/** A promise settled only by its `release`. */
+const held = <T>(): { promise: Promise<T>; release: (value: T) => void } => {
+  let release: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((resolve) => {
+    release = resolve;
+  });
+  return { promise, release };
+};
 
 interface FakePrWatch {
   repo: string;
@@ -62,6 +73,17 @@ let watchHandlers: WorktreeHandlers[];
 let risks: Promise<WorktreeRisks>;
 let riskChecks: number;
 let removed: string[];
+/** What `git worktree remove` fails with, if anything. */
+let removeError: Error | null;
+/** What reading a worktree's container roots answers. */
+let containerRoots: (path: string) => Promise<string[]>;
+/** What a container removal answers; a held promise keeps it running. */
+let containerOutcome: () => Promise<ContainerOutcome>;
+/** The roots of each container removal, in order. */
+let containerRemovals: (readonly string[])[];
+/** The worktree services in the order called. */
+let calls: ('roots' | 'git' | 'containers')[];
+let logged: string[];
 let reported: unknown[];
 let prWatches: FakePrWatch[];
 /** Pull request statuses the fake keeps per repo. */
@@ -90,6 +112,12 @@ beforeEach(async () => {
   risks = Promise.resolve(NO_RISK);
   riskChecks = 0;
   removed = [];
+  removeError = null;
+  containerRoots = (path) => Promise.resolve([path]);
+  containerOutcome = () => Promise.resolve({ ok: true, removed: [] });
+  containerRemovals = [];
+  calls = [];
+  logged = [];
   reported = [];
   prWatches = [];
   prCache = new Map();
@@ -160,8 +188,19 @@ beforeEach(async () => {
       return risks;
     },
     removeWorktree: (_repo, worktree) => {
+      calls.push('git');
+      if (removeError !== null) return Promise.reject(removeError);
       removed.push(worktree.path);
       return Promise.resolve();
+    },
+    containerRoots: (path) => {
+      calls.push('roots');
+      return containerRoots(path);
+    },
+    removeContainers: (roots) => {
+      calls.push('containers');
+      containerRemovals.push(roots);
+      return containerOutcome();
     },
     spawnTerminal: (spec, events) =>
       new Promise((resolve, reject) => {
@@ -186,6 +225,9 @@ beforeEach(async () => {
     shutdown: () => undefined,
     report: (error) => {
       reported.push(error);
+    },
+    log: (line) => {
+      logged.push(line);
     },
   });
   server = createServer((socket) => {
@@ -943,5 +985,197 @@ describe('OpenSpec change status', () => {
     release();
     await stopping;
     expect(stopped).toBe(true);
+  });
+});
+
+describe('container removal after a worktree removal', () => {
+  afterEach(async () => {
+    await daemon.shutdown();
+  });
+
+  /** Creates a terminal in WT running `command` in bash; resolves with its id and process. */
+  const launch = async (client: DaemonClient, command: string): Promise<{ termId: number; process: TerminalProcess }> => {
+    const count = spawns.length;
+    const reply = client.request({ t: 'createTerm', worktree: WT, preset: 'shell', command: null, cols: 80, rows: 24, memory: {} });
+    await vi.waitFor(() => {
+      expect(spawns).toHaveLength(count + 1);
+    });
+    const pending = spawns[count];
+    if (pending === undefined) throw new Error('no spawn');
+    const env = { ...process.env, HOME: dir, SHELL: '/bin/bash' };
+    const spawned = await TerminalProcess.spawn({ ...pending.spec, cwd: dir, command, env }, pending.events);
+    pending.resolve(spawned);
+    const created = await reply;
+    if (created.t !== 'termCreated') throw new Error(`createTerm failed: ${JSON.stringify(created)}`);
+    return { termId: created.term.termId, process: spawned };
+  };
+
+  const watching = async (): Promise<DaemonClient> => {
+    const client = await connected();
+    await client.watch(REPO);
+    return client;
+  };
+
+  it.each([false, true])('removes the containers mounting the worktree once removed, force %s', async (force) => {
+    const client = await watching();
+    expect(await client.request({ t: 'removeWorktree', worktree: WT, force })).toEqual({ t: 'done', req: ANY_REQ });
+    await vi.waitFor(() => {
+      expect(containerRemovals).toEqual([[WT]]);
+    });
+    expect(calls).toEqual(['roots', 'git', 'containers']);
+  });
+
+  it('answers done while the container removal is still running', async () => {
+    const outcome = held<ContainerOutcome>();
+    containerOutcome = () => outcome.promise;
+    const client = await watching();
+    expect(await client.request({ t: 'removeWorktree', worktree: WT, force: true })).toEqual({ t: 'done', req: ANY_REQ });
+    expect(containerRemovals).toEqual([[WT]]);
+    outcome.release({ ok: true, removed: [] });
+  });
+
+  it('reads the container roots before git removes the worktree and passes every one', async () => {
+    containerRoots = (path) => Promise.resolve([path, '/data/feat']);
+    const client = await watching();
+    await client.ok({ t: 'removeWorktree', worktree: WT, force: true });
+    await vi.waitFor(() => {
+      expect(containerRemovals).toEqual([[WT, '/data/feat']]);
+    });
+    expect(calls.indexOf('roots')).toBeLessThan(calls.indexOf('git'));
+  });
+
+  it('removes the containers mounting the path alone when its roots cannot be read, and reports why', async () => {
+    const failure = new Error('EIO: i/o error');
+    containerRoots = () => Promise.reject(failure);
+    const client = await watching();
+    expect(await client.request({ t: 'removeWorktree', worktree: WT, force: true })).toEqual({ t: 'done', req: ANY_REQ });
+    await vi.waitFor(() => {
+      expect(containerRemovals).toEqual([[WT]]);
+    });
+    expect(removed).toEqual([WT]);
+    expect(reported).toContain(failure);
+  });
+
+  it('removes no container before every terminal it closed has been reaped', async () => {
+    const client = await watching();
+    const quick = await launch(client, 'exec sleep 60');
+    const stubborn = await launch(client, "trap '' HUP; while :; do sleep 0.2; done");
+    const unreaped: number[][] = [];
+    containerOutcome = () => {
+      unreaped.push([quick.process.pid, stubborn.process.pid].filter((pid) => existsSync(`/proc/${String(pid)}`)));
+      return Promise.resolve({ ok: true, removed: [] });
+    };
+    const from = client.mark();
+    await client.ok({ t: 'removeWorktree', worktree: WT, force: true });
+    await client.waitFor('termClosed', (m) => m.termId === stubborn.termId, { from });
+    // Removals counted before the shell is seen unreaped were made while it was unreaped.
+    for (;;) {
+      const count = containerRemovals.length;
+      if (!existsSync(`/proc/${String(stubborn.process.pid)}`)) break;
+      expect(count).toBe(0);
+      await sleep(20); // NOSONAR(S9382) — polling loop
+    }
+    await vi.waitFor(
+      () => {
+        expect(containerRemovals).toEqual([[WT]]);
+      },
+      { timeout: 5000 },
+    );
+    expect(unreaped).toEqual([[]]);
+  }, 15_000);
+
+  it('removes no container when the worktree is at risk', async () => {
+    risks = Promise.resolve({ ...NO_RISK, ahead: 1 });
+    const client = await watching();
+    expect(await client.request({ t: 'removeWorktree', worktree: WT, force: false })).toMatchObject({ t: 'worktreeAtRisk' });
+    await sleep(100);
+    expect(containerRemovals).toEqual([]);
+  });
+
+  it('removes no container when git fails to remove the worktree', async () => {
+    removeError = new Error("fatal: '/r.worktrees/feat' is not a working tree");
+    const client = await watching();
+    expect(await client.request({ t: 'removeWorktree', worktree: WT, force: true })).toMatchObject({ t: 'error' });
+    await sleep(100);
+    expect(containerRemovals).toEqual([]);
+  });
+
+  it('answers busy for createTerm and removeWorktree until the container removal has ended', async () => {
+    const outcome = held<ContainerOutcome>();
+    containerOutcome = () => outcome.promise;
+    const client = await watching();
+    await client.ok({ t: 'removeWorktree', worktree: WT, force: true });
+    expect(await client.fails({ t: 'createTerm', worktree: WT, preset: 'shell', command: null, cols: 80, rows: 24, memory: {} })).toBe(
+      'busy',
+    );
+    expect(await client.fails({ t: 'removeWorktree', worktree: WT, force: true })).toBe('busy');
+    expect(spawns).toHaveLength(0);
+    outcome.release({ ok: true, removed: [] });
+    containerOutcome = () => Promise.resolve({ ok: true, removed: [] });
+    await vi.waitFor(async () => {
+      expect(await client.request({ t: 'removeWorktree', worktree: WT, force: true })).toMatchObject({ t: 'done' });
+    });
+  });
+
+  it('logs one line naming the worktree and the reason when the container removal fails, still answering done', async () => {
+    containerOutcome = () => Promise.resolve({ ok: false, reason: 'cannot find docker' });
+    const client = await watching();
+    const { termId } = await launch(client, 'exec sleep 60');
+    const from = client.mark();
+    expect(await client.request({ t: 'removeWorktree', worktree: WT, force: true })).toEqual({ t: 'done', req: ANY_REQ });
+    expect(client.messages.slice(from).filter((m) => m.t === 'termClosed')).toEqual([{ t: 'termClosed', termId }]);
+    await vi.waitFor(() => {
+      expect(logged).toHaveLength(1);
+    });
+    expect(logged[0]).toContain(WT);
+    expect(logged[0]).toContain('cannot find docker');
+    expect(logged[0]).not.toContain('\n');
+    expect(removed).toEqual([WT]);
+  });
+
+  it('reports a container removal that throws, still answering done and freeing the worktree', async () => {
+    const failure = new Error('spawn EAGAIN');
+    containerOutcome = () => Promise.reject(failure);
+    const client = await watching();
+    expect(await client.request({ t: 'removeWorktree', worktree: WT, force: true })).toEqual({ t: 'done', req: ANY_REQ });
+    await vi.waitFor(() => {
+      expect(reported).toContain(failure);
+    });
+    containerOutcome = () => Promise.resolve({ ok: true, removed: [] });
+    await vi.waitFor(async () => {
+      expect(await client.request({ t: 'removeWorktree', worktree: WT, force: true })).toMatchObject({ t: 'done' });
+    });
+  });
+
+  it('waits on shutdown for a container removal still running', async () => {
+    const outcome = held<ContainerOutcome>();
+    containerOutcome = () => outcome.promise;
+    const client = await watching();
+    await client.ok({ t: 'removeWorktree', worktree: WT, force: true });
+    let stopped = false;
+    const stopping = daemon.shutdown().then(() => (stopped = true));
+    await sleep(100);
+    expect(stopped).toBe(false);
+    outcome.release({ ok: true, removed: [] });
+    await stopping;
+    expect(stopped).toBe(true);
+  });
+
+  it('waits on shutdown for a removal still checking its risks, its container removal included', async () => {
+    const checked = held<WorktreeRisks>();
+    risks = checked.promise;
+    const client = await watching();
+    const answer = client.request({ t: 'removeWorktree', worktree: WT, force: false });
+    await vi.waitFor(() => {
+      expect(riskChecks).toBe(1);
+    });
+    let stopped = false;
+    const stopping = daemon.shutdown().then(() => (stopped = true));
+    await sleep(100);
+    expect(stopped).toBe(false);
+    checked.release(NO_RISK);
+    await stopping;
+    expect(await answer).toEqual({ t: 'done', req: ANY_REQ });
+    expect(containerRemovals).toEqual([[WT]]);
   });
 });

@@ -1,6 +1,5 @@
 const CHANGE_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const MAX_ID = 255;
-/** The archive directory's name, never a change's. */
 const RESERVED = 'archive';
 
 /** The OpenSpec change id `branch` maps to, or null when it maps to none worth looking up. */

@@ -643,3 +643,61 @@ describe('repo watch targets', () => {
     expect(recursive.sort()).toEqual([join(world.commonDir, 'refs', 'heads'), join(world.commonDir, 'refs', 'remotes')].sort());
   });
 });
+
+describe('openspec directory', () => {
+  const derived = async (w?: Worktree): Promise<Extract<Derived, { ok: true }>> => {
+    const result = await derive(w);
+    if (!result.ok) throw new Error(`derive failed: ${result.error}`);
+    return result;
+  };
+
+  const UNLOOKED: readonly (readonly [string, Partial<Worktree>])[] = [
+    ['detached', { branch: null, detached: true }],
+    ['on egor/DEV-3-Baz', { branch: 'egor/DEV-3-Baz' }],
+    ['on egor/archive', { branch: 'egor/archive' }],
+  ];
+
+  it('is reported for a worktree on a branch without a change', async () => {
+    dir('openspec');
+    expect(await derived()).toMatchObject({ change: null, openspec: true });
+  });
+
+  it('is not reported without one', async () => {
+    expect(await derived()).toMatchObject({ change: null, openspec: false });
+  });
+
+  it('is reported beside an active change', async () => {
+    activeFolder('- [x] a\n');
+    expect(await derived()).toMatchObject({ change: { state: 'active' }, openspec: true });
+  });
+
+  it('is reported beside an archived change', async () => {
+    archivedFolder();
+    expect(await derived()).toMatchObject({ change: { state: 'archived' }, openspec: true });
+  });
+
+  it.each(UNLOOKED)('is reported for a worktree %s, without git and without an entry', async (_name, fields) => {
+    dir('openspec', 'changes', 'DEV-3-Baz');
+    expect(await derived(worktree(fields))).toMatchObject({ change: null, openspec: true });
+    expect(calls).toEqual([]);
+  });
+
+  it.each(UNLOOKED)('is not reported for a worktree %s without one', async (_name, fields) => {
+    expect(await derived(worktree(fields))).toMatchObject({ change: null, openspec: false });
+  });
+
+  it('is never reported for a bare worktree', async () => {
+    activeFolder('- [x] a\n');
+    expect(await derived(worktree({ bare: true, branch: null }))).toMatchObject({ change: null, openspec: false });
+  });
+
+  it.each(UNLOOKED)('watches the root of a worktree %s, with or without the directory', async (_name, fields) => {
+    expect((await derived(worktree(fields))).targets).toContainEqual({ path: wt, recursive: false });
+    dir('openspec');
+    expect((await derived(worktree(fields))).targets).toContainEqual({ path: wt, recursive: false });
+  });
+
+  it('watches the root of a worktree on a branch without the directory', async () => {
+    expect((await derived()).targets).toContainEqual({ path: wt, recursive: false });
+  });
+});

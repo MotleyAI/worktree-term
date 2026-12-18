@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Terminal, Worktree } from '../../protocol/index.js';
+import type { ChangeKind } from './changes.js';
 import {
+  changeFilterOf,
   clampSidebarWidth,
   defaultRow,
   defaultWorktree,
@@ -8,6 +10,7 @@ import {
   isFilterOn,
   keptNote,
   matchesSearch,
+  parseChangeFilters,
   parseSidebarWidth,
   removalReasons,
   rowKey,
@@ -16,10 +19,14 @@ import {
   sidebarEntries,
   visibleRows,
   visibleWorktrees,
+  withChangeFilter,
   withFilter,
   withSearch,
   worktreeLabel,
+  type ChangeFilter,
+  type RowId,
   type SidebarEntry,
+  type SidebarRow,
   type WorktreeFilter,
 } from './sidebar.js';
 
@@ -354,6 +361,83 @@ describe('visibleRows', () => {
     expect(shown(visibleRows(SAME, NONE, '1', null))).toEqual([]);
     expect(shown(visibleRows([row(1, '/srv/box', false, 'box')], NONE, 'box', null))).toEqual([[1, '/srv/box']]);
   });
+
+  describe('with change filters', () => {
+    const entry = (path: string, fields: Partial<SidebarRow> = {}): SidebarRow => ({
+      host: 0,
+      path,
+      label: path,
+      prunable: false,
+      gone: false,
+      checked: false,
+      hasTerminals: false,
+      ...fields,
+    });
+    /** A change filter with the kinds `on`, each row's kind looked up in `kinds`, `none` by default. */
+    const changes = (on: readonly ChangeKind[], kinds: Readonly<Record<string, ChangeKind>>): ChangeFilter => ({
+      on,
+      kindOf: (r: RowId) => kinds[r.path] ?? 'none',
+    });
+    const paths = (rows: readonly SidebarRow[]): string[] => rows.map((r) => r.path);
+
+    const ROWS = ['main', 'active', 'uncommitted', 'unpushed', 'archived', 'conflict', 'detached', 'gone'].map((p) =>
+      entry(p, { gone: p === 'gone', hasTerminals: p === 'gone' }),
+    );
+    const KINDS: Record<string, ChangeKind> = {
+      active: 'active',
+      uncommitted: 'local',
+      unpushed: 'local',
+      archived: 'archived',
+      conflict: 'conflict',
+    };
+    const MAIN: RowId = { host: 0, path: 'main' };
+
+    it('lists every row while no kind is on', () => {
+      expect(paths(visibleRows(ROWS, NONE, '', MAIN, changes([], KINDS)))).toEqual(paths(ROWS));
+    });
+
+    it.each<[ChangeKind, string[]]>([
+      ['active', ['main', 'active']],
+      ['local', ['main', 'uncommitted', 'unpushed']],
+      ['archived', ['main', 'archived']],
+      ['conflict', ['main', 'conflict']],
+      ['none', ['main', 'detached', 'gone']],
+    ])('lists with only %s on the rows of that kind and the selected one', (kind, expected) => {
+      expect(paths(visibleRows(ROWS, NONE, '', MAIN, changes([kind], KINDS)))).toEqual(expected);
+    });
+
+    it('lists the rows matching any kind that is on', () => {
+      expect(paths(visibleRows(ROWS, NONE, '', MAIN, changes(['active', 'archived'], KINDS)))).toEqual(['main', 'active', 'archived']);
+    });
+
+    it('combines with "Starred" and the name search', () => {
+      const rows = [
+        entry('feat/a', { checked: true }),
+        entry('feat/b'),
+        entry('feat/c', { checked: true }),
+        entry('fix/d', { checked: true }),
+        entry('main'),
+      ];
+      const kinds: Record<string, ChangeKind> = { 'feat/a': 'archived', 'feat/b': 'archived', 'feat/c': 'active', 'fix/d': 'archived' };
+      expect(paths(visibleRows(rows, STARRED, 'feat', MAIN, changes(['archived'], kinds)))).toEqual(['feat/a', 'main']);
+    });
+
+    it('combines with "Open"', () => {
+      const rows = [entry('a', { hasTerminals: true }), entry('b'), entry('c', { hasTerminals: true }), entry('d')];
+      const kinds: Record<string, ChangeKind> = { a: 'active', b: 'active', c: 'archived' };
+      expect(paths(visibleRows(rows, OPEN, '', { host: 0, path: 'd' }, changes(['active'], kinds)))).toEqual(['a', 'd']);
+    });
+
+    it('keeps the selected row listed whatever its kind', () => {
+      expect(paths(visibleRows(ROWS, NONE, '', { host: 0, path: 'active' }, changes(['archived'], KINDS)))).toEqual(['active', 'archived']);
+    });
+
+    it('asks the kind of a row by its host and path', () => {
+      const rows = [entry('/srv/app'), { ...entry('/srv/app'), host: 1 }];
+      const filter: ChangeFilter = { on: ['archived'], kindOf: (r) => (r.host === 1 ? 'archived' : 'active') };
+      expect(visibleRows(rows, NONE, '', null, filter).map((r) => [r.host, r.path])).toEqual([[1, '/srv/app']]);
+    });
+  });
 });
 
 describe('rowKey', () => {
@@ -450,6 +534,59 @@ describe('repo filters', () => {
       expect(withFilter(filters, '0:/a', 'open', false)).toEqual({ '0:/b': 'open' });
       expect(withFilter({}, '0:/a', 'open', false)).toEqual({});
     });
+  });
+});
+
+describe('change filter settings', () => {
+  it('has every kind off in a tab without an entry', () => {
+    expect(changeFilterOf({ 'local:/b': ['archived'] }, 'local:/a')).toEqual([]);
+  });
+
+  it('turns kinds of one tab on without touching the others, keeping toggle order', () => {
+    const once = withChangeFilter({ 'local:/b': ['active'] }, 'local:/a', 'none', true);
+    const twice = withChangeFilter(once, 'local:/a', 'active', true);
+    expect(twice).toEqual({ 'local:/a': ['active', 'none'], 'local:/b': ['active'] });
+    expect(changeFilterOf(twice, 'local:/a')).toEqual(['active', 'none']);
+    expect(changeFilterOf(twice, 'box:/a')).toEqual([]);
+  });
+
+  it('keeps a kind on once when turned on twice', () => {
+    const filters = withChangeFilter({ 'local:/a': ['archived'] }, 'local:/a', 'archived', true);
+    expect(filters).toEqual({ 'local:/a': ['archived'] });
+  });
+
+  it('turns a kind off, dropping the tab’s entry with its last kind', () => {
+    const filters = withChangeFilter({ 'local:/a': ['active', 'archived'], 'local:/b': ['none'] }, 'local:/a', 'active', false);
+    expect(filters).toEqual({ 'local:/a': ['archived'], 'local:/b': ['none'] });
+    expect(withChangeFilter(filters, 'local:/a', 'archived', false)).toEqual({ 'local:/b': ['none'] });
+    expect(withChangeFilter({}, 'local:/a', 'archived', false)).toEqual({});
+  });
+
+  it('reads every tab’s stored kinds', () => {
+    const stored = JSON.stringify({ 'local:/a': ['active', 'none'], 'origin:github.com/acme/app': ['local'] });
+    expect(parseChangeFilters(stored)).toEqual({ 'local:/a': ['active', 'none'], 'origin:github.com/acme/app': ['local'] });
+  });
+
+  it.each([
+    ['nothing stored', null],
+    ['not json', 'not json'],
+    ['an array', '["archived"]'],
+    ['null', 'null'],
+    ['a string', '"archived"'],
+  ])('reads all off from %s', (_name, stored) => {
+    expect(parseChangeFilters(stored)).toEqual({});
+  });
+
+  it.each([
+    ['a string', '"archived"'],
+    ['true', 'true'],
+    ['an unknown kind', '["done"]'],
+    ['a known and an unknown kind', '["archived", "done"]'],
+    ['a number', '[1]'],
+    ['an object', '{"archived": true}'],
+  ])('reads a tab whose stored value is %s as all off, keeping the other tabs', (_name, value) => {
+    const stored = `{"local:/a": ${value}, "local:/b": ["archived"]}`;
+    expect(parseChangeFilters(stored)).toEqual({ 'local:/b': ['archived'] });
   });
 });
 

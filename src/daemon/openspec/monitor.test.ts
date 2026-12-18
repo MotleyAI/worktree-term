@@ -44,7 +44,12 @@ const active = (path: string, done = 0, total = 9): ChangeStatus => ({
 
 const targetsOf = (path: string): WatchTarget[] => [{ path: `${path}/openspec`, recursive: false }];
 
-const ok = (change: ChangeStatus | null, targets: readonly WatchTarget[] = []): Derived => ({ ok: true, change, targets });
+const ok = (change: ChangeStatus | null, targets: readonly WatchTarget[] = [], openspec = change !== null): Derived => ({
+  ok: true,
+  change,
+  targets,
+  openspec,
+});
 
 const REPO_TARGET: WatchTarget = { path: `${REPO}/.git/refs/heads`, recursive: true };
 
@@ -53,7 +58,7 @@ let installed: Installed[];
 /** Paths whose watch cannot be installed. */
 let failing: Set<string>;
 let logged: string[];
-let sent: { repo: string; changes: ChangeStatus[] }[];
+let sent: { repo: string; changes: ChangeStatus[]; openspec: boolean }[];
 let changes: Changes;
 
 const derive: ChangesOptions['derive'] = (w, signal) =>
@@ -105,9 +110,11 @@ const byWorktree = (list: readonly ChangeStatus[]): ChangeStatus[] => [...list].
 
 const sentLists = (repo = REPO): ChangeStatus[][] => sent.filter((s) => s.repo === repo).map((s) => byWorktree(s.changes));
 
+const sentFlags = (repo = REPO): boolean[] => sent.filter((s) => s.repo === repo).map((s) => s.openspec);
+
 const watchRepo = (repo: string, worktrees: readonly Worktree[]) =>
-  changes.watch(repo, worktrees, (list) => {
-    sent.push({ repo, changes: list });
+  changes.watch(repo, worktrees, (list, openspec) => {
+    sent.push({ repo, changes: list, openspec });
   });
 
 /** Watches REPO with A and B, both derived, A active and B without an entry. */
@@ -174,7 +181,7 @@ describe('computations', () => {
   it('keeps the list in memory while watched', async () => {
     expect(changes.cached(REPO)).toBeNull();
     const watch = await started();
-    expect(changes.cached(REPO)).toEqual([active(A.path)]);
+    expect(changes.cached(REPO)).toEqual({ changes: [active(A.path)], openspec: true });
     watch.close();
     expect(changes.cached(REPO)).toBeNull();
   });
@@ -283,7 +290,7 @@ describe('failures', () => {
     await flush(DEBOUNCE_MS);
     await settle(A.path, { ok: false, error: 'git status timed out' });
     expect(sentLists()).toEqual([[active(A.path)]]);
-    expect(changes.cached(REPO)).toEqual([active(A.path)]);
+    expect(changes.cached(REPO)).toEqual({ changes: [active(A.path)], openspec: true });
     expect(logged.some((line) => line.includes(A.path) && line.includes('git status timed out'))).toBe(true);
   });
 
@@ -293,7 +300,7 @@ describe('failures', () => {
     await flush(DEBOUNCE_MS);
     derivesOf(A.path).at(-1)?.fail(new Error('EIO: i/o error'));
     await flush();
-    expect(changes.cached(REPO)).toEqual([active(A.path)]);
+    expect(changes.cached(REPO)).toEqual({ changes: [active(A.path)], openspec: true });
     expect(logged.some((line) => line.includes('EIO: i/o error'))).toBe(true);
   });
 
@@ -367,7 +374,7 @@ describe('worktree list updates', () => {
     expect(installed.filter((w) => w.target.path === `${A.path}/openspec`).every((w) => w.closed)).toBe(true);
     await settle(A.path, ok(active(A.path, 5)));
     expect(sentLists().at(-1)).toEqual([]);
-    expect(changes.cached(REPO)).toEqual([]);
+    expect(changes.cached(REPO)).toEqual({ changes: [], openspec: false });
   });
 
   it('recompute a worktree whose branch changed', async () => {
@@ -433,5 +440,98 @@ describe('closing', () => {
     await flush(DEBOUNCE_MS);
     expect(derives).toEqual([]);
     expect(installed).toEqual([]);
+  });
+});
+
+describe('openspec flag', () => {
+  const recompute = async (w: Worktree, derived: Derived): Promise<void> => {
+    fire(`${w.path}/openspec`);
+    await flush(DEBOUNCE_MS);
+    await settle(w.path, derived);
+  };
+
+  /** Watches REPO with A and B, both without an entry, A with the directory as given. */
+  const startedBare = async (aHas: boolean) => {
+    const watch = watchRepo(REPO, [A, B]);
+    await flush();
+    await settle(A.path, ok(null, targetsOf(A.path), aHas));
+    await settle(B.path, ok(null, targetsOf(B.path), false));
+    return watch;
+  };
+
+  it('is sent with the first list, as the OR over worktrees', async () => {
+    await startedBare(true);
+    expect(sent).toEqual([{ repo: REPO, changes: [], openspec: true }]);
+  });
+
+  it('is false with the first list when no worktree has the directory', async () => {
+    await startedBare(false);
+    expect(sentFlags()).toEqual([false]);
+  });
+
+  it('is sent when only it changes', async () => {
+    await startedBare(false);
+    await recompute(B, ok(null, targetsOf(B.path), true));
+    await recompute(B, ok(null, targetsOf(B.path), false));
+    expect(sent.map((s) => [s.changes, s.openspec])).toEqual([
+      [[], false],
+      [[], true],
+      [[], false],
+    ]);
+  });
+
+  it('is not sent again when one of two worktrees with the directory loses it', async () => {
+    await startedBare(true);
+    await recompute(B, ok(null, targetsOf(B.path), true));
+    expect(sentFlags()).toEqual([true]);
+    await recompute(A, ok(null, targetsOf(A.path), false));
+    expect(sentFlags()).toEqual([true]);
+    expect(changes.cached(REPO)).toEqual({ changes: [], openspec: true });
+  });
+
+  it('is not sent when the list and the flag are unchanged', async () => {
+    await startedBare(true);
+    await recompute(A, ok(null, targetsOf(A.path), true));
+    expect(sent).toHaveLength(1);
+  });
+
+  it.each([true, false])('keeps %s across a failure, sending nothing', async (has) => {
+    await startedBare(has);
+    await recompute(A, { ok: false, error: 'stat failed' });
+    expect(sentFlags()).toEqual([has]);
+    expect(changes.cached(REPO)).toEqual({ changes: [], openspec: has });
+  });
+
+  it('counts a worktree whose first computation failed as without the directory', async () => {
+    watchRepo(REPO, [A]);
+    await flush();
+    await settle(A.path, { ok: false, error: 'stat failed', targets: targetsOf(A.path) });
+    expect(sent).toEqual([{ repo: REPO, changes: [], openspec: false }]);
+    await recompute(A, ok(null, targetsOf(A.path), true));
+    expect(sentFlags()).toEqual([false, true]);
+  });
+
+  it('is kept in memory with the list', async () => {
+    expect(changes.cached(REPO)).toBeNull();
+    await startedBare(true);
+    expect(changes.cached(REPO)).toEqual({ changes: [], openspec: true });
+    await recompute(A, ok(active(A.path), targetsOf(A.path), true));
+    expect(changes.cached(REPO)).toEqual({ changes: [active(A.path)], openspec: true });
+  });
+
+  it('stops counting a dropped worktree', async () => {
+    const watch = await startedBare(true);
+    watch.update([B]);
+    await flush();
+    expect(sentFlags()).toEqual([true, false]);
+    expect(changes.cached(REPO)).toEqual({ changes: [], openspec: false });
+  });
+
+  it('counts a detached worktree', async () => {
+    const D = worktree('/r.wt/d', null);
+    watchRepo(REPO, [D]);
+    await flush();
+    await settle(D.path, ok(null, [{ path: D.path, recursive: false }], true));
+    expect(sentFlags()).toEqual([true]);
   });
 });

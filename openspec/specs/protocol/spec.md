@@ -6,7 +6,7 @@ The wire contract between the browser UI, the hub and every daemon: which messag
 ## Requirements
 
 ### Requirement: Protocol version and frozen handshake messages
-The protocol SHALL define two integer versions: `DAEMON_PROTOCOL_VERSION`, equal to 14, for the daemon link (client ↔ daemon), and `BROWSER_PROTOCOL_VERSION`, equal to 19, for the browser link (browser ↔ hub). A change to the messages of one link SHALL raise that link's version; a change to the shared constants SHALL raise both. The `hello` message SHALL be `{t: "hello", protocol, version, instance}` where `protocol` is an integer ≥ 1 carrying the sender's version of the link it is sent on, `version` is a string of 1–64 characters, and `instance` is a string of 1–64 characters from `[A-Za-z0-9_-]`. The `shutdown` message SHALL be `{t: "shutdown"}`. The shapes of `hello` and `shutdown` and the stream frame header SHALL be identical in every version of either link, so that peers of different versions can always exchange them. The print-code line and the page fragments, exchanged between `wtd` installations of any versions, SHALL likewise never change shape.
+The protocol SHALL define two integer versions: `DAEMON_PROTOCOL_VERSION`, equal to 15, for the daemon link (client ↔ daemon), and `BROWSER_PROTOCOL_VERSION`, equal to 20, for the browser link (browser ↔ hub). A change to the messages of one link SHALL raise that link's version; a change to the shared constants SHALL raise both. The `hello` message SHALL be `{t: "hello", protocol, version, instance}` where `protocol` is an integer ≥ 1 carrying the sender's version of the link it is sent on, `version` is a string of 1–64 characters, and `instance` is a string of 1–64 characters from `[A-Za-z0-9_-]`. The `shutdown` message SHALL be `{t: "shutdown"}`. The shapes of `hello` and `shutdown` and the stream frame header SHALL be identical in every version of either link, so that peers of different versions can always exchange them. The print-code line and the page fragments, exchanged between `wtd` installations of any versions, SHALL likewise never change shape.
 
 #### Scenario: Hello round-trips
 - **WHEN** a `hello` with `protocol` 1, `version` "0.1.0" and `instance` "a1B2_c3" is encoded and decoded
@@ -57,7 +57,7 @@ A control message SHALL be one UTF-8 JSON object whose `t` names a message of th
 
 ### Requirement: Daemon-link message catalogue
 Client-to-daemon messages SHALL be exactly: `hello`; `shutdown`; `watchRepo{req, repo}`; `unwatchRepo{req, repo}`; `discoverRepos{req, roots, depth}`; `createTerm{req, worktree, preset, command, cols, rows, memory}`; `attach{req, termId}`; `detach{req, termId}`; `resize{termId, cols, rows}`; `closeTerm{req, termId}`; `ack{termId, offset}`; `setVisible{termIds}`; `setChecked{req, worktree, checked}`; `setLayout{req, worktree, layout}`; `removeWorktree{req, worktree, force}` with `force` a boolean.
-Daemon-to-client messages SHALL be exactly: `hello`; `done{req}`; `error{req, code, message}`; `repoState{repo, origin, worktrees, terminals, checked, layouts}`; `worktreesChanged{repo, worktrees}`; `termCreated{req, term}` with `req` a request id or null; `termExited{termId, code, signal, oom}`; `termClosed{termId}`; `detached{termId, reason}`; `activity{termId, unseen, state}`; `checkedChanged{worktree, checked}`; `layoutChanged{worktree, layout}`; `reposDiscovered{req, repos}` where `repos` is a list of `{path, origin}` with distinct `path`s; `worktreeAtRisk{req, worktree, bases, ahead, fetchFailed, changes, running}` where `bases` is a list of at most 4 distinct strings of 1–4096 characters, `ahead` is null or an integer from 0 to 2^32−1 and is null exactly when `bases` is empty, `fetchFailed` is a list of at most 2 `{ref, reason}` with distinct `ref`s, each `ref` of 1–4096 characters and `reason` at most 1024 characters, `changes` is an integer from 0 to 2^32−1 and `running` is at most 1024 terminal ids; `prStatus{repo, prs}` where `prs` is a list of at most 1024 PR statuses with distinct `branch`es; `changeStatus{repo, changes}` where `changes` is a list of at most 1024 change statuses with distinct `worktree`s.
+Daemon-to-client messages SHALL be exactly: `hello`; `done{req}`; `error{req, code, message}`; `repoState{repo, origin, worktrees, terminals, checked, layouts}`; `worktreesChanged{repo, worktrees}`; `termCreated{req, term}` with `req` a request id or null; `termExited{termId, code, signal, oom}`; `termClosed{termId}`; `detached{termId, reason}`; `activity{termId, unseen, state}`; `checkedChanged{worktree, checked}`; `layoutChanged{worktree, layout}`; `reposDiscovered{req, repos}` where `repos` is a list of `{path, origin}` with distinct `path`s; `worktreeAtRisk{req, worktree, bases, ahead, fetchFailed, changes, running}` where `bases` is a list of at most 4 distinct strings of 1–4096 characters, `ahead` is null or an integer from 0 to 2^32−1 and is null exactly when `bases` is empty, `fetchFailed` is a list of at most 2 `{ref, reason}` with distinct `ref`s, each `ref` of 1–4096 characters and `reason` at most 1024 characters, `changes` is an integer from 0 to 2^32−1 and `running` is at most 1024 terminal ids; `prStatus{repo, prs}` where `prs` is a list of at most 1024 PR statuses with distinct `branch`es; `changeStatus{repo, changes, openspec}` where `changes` is a list of at most 1024 change statuses with distinct `worktree`s and `openspec` is a boolean.
 A PR status SHALL be `{branch, number, url, state, checks, conflicts, review}` where `branch` is a string of 1–4096 characters, `number` is an integer from 1 to 2^32−1, `url` is an `https:` URL of at most 2048 characters, `state` is one of `open`, `draft`, `merged`, `closed`, `checks` is one of `passing`, `failing`, `pending`, `none`, `conflicts` is a boolean, and `review` is null or one of `approved`, `changes-requested`, `review-required`.
 A change status SHALL be `{worktree, id, state, tasks}` where `worktree` is a path, `id` is 1–255 characters matching `^[a-z0-9]+(-[a-z0-9]+)*$`, `state` is one of `active`, `uncommitted`, `unpushed`, `archived`, `conflict`, and `tasks` is `{done, total}`, two integers from 0 to 2^32−1 with `done` at most `total`, exactly when `state` is `active`, else null.
 A worktree SHALL be `{path, head, branch, detached, locked, prunable, bare, main}`; every `origin` SHALL be null or a normalized origin; a terminal SHALL be `{termId, worktree, preset, cols, rows, exit, unseen, state}` where `exit` is null or `{code, signal, oom}`; `state` SHALL be one of `working`, `idle`, `input`; a `layouts` entry SHALL be `{worktree, layout}`; `reason` SHALL be `"lagging"`; `detached`, `locked`, `prunable`, `bare`, `main`, `checked`, `unseen`, `oom` and a host entry's `remote` SHALL be booleans; `code` SHALL be an integer; `error.req` SHALL be a request id or null; `memory` SHALL be memory limits: an object with optional keys `high`, `max` and `swapMax`, each a memory size, and no other key.
@@ -163,7 +163,7 @@ A worktree SHALL be `{path, head, branch, detached, locked, prunable, bare, main
 - **THEN** decoding fails with a protocol error
 
 #### Scenario: Change status round-trips
-- **WHEN** a `changeStatus` with `changes` [`{worktree: "/r/a", id: "dev-1-foo", state: "active", tasks: {done: 7, total: 9}}`, `{worktree: "/r/b", id: "dev-2-bar", state: "unpushed", tasks: null}`] is encoded and decoded, and one with `changes` empty
+- **WHEN** a `changeStatus` with `changes` [`{worktree: "/r/a", id: "dev-1-foo", state: "active", tasks: {done: 7, total: 9}}`, `{worktree: "/r/b", id: "dev-2-bar", state: "unpushed", tasks: null}`] and `openspec` true is encoded and decoded, and one with `changes` empty and `openspec` false, and one with `changes` empty and `openspec` true
 - **THEN** each decoded value equals its original
 
 #### Scenario: Change status values are closed sets
@@ -176,6 +176,10 @@ A worktree SHALL be `{path, head, branch, detached, locked, prunable, bare, main
 
 #### Scenario: Change worktrees are distinct and bounded
 - **WHEN** a `changeStatus` whose `changes` has two entries with `worktree` "/r/a", or 1025 entries, is encoded or decoded
+- **THEN** it fails with a protocol error
+
+#### Scenario: OpenSpec flag is a required boolean
+- **WHEN** a `changeStatus` without `openspec`, or with `openspec` null or "true", is encoded or decoded
 - **THEN** it fails with a protocol error
 
 ### Requirement: Browser-link message catalogue
@@ -467,7 +471,7 @@ On a stream, an output or snapshot payload SHALL be a 4-byte terminal id, an 8-b
 - **THEN** decoding fails with a protocol error
 
 ### Requirement: Shared constants
-The protocol SHALL export: `DAEMON_PROTOCOL_VERSION` = 14; `BROWSER_PROTOCOL_VERSION` = 19; `MAX_FRAME` = 16 MiB; `MAX_INPUT` = 64 KiB; `FLOW_HIGH` = 512 KiB; `FLOW_LOW` = 128 KiB; `ACK_EVERY` = 64 KiB; `LAG_EVICT_MS` = 2000.
+The protocol SHALL export: `DAEMON_PROTOCOL_VERSION` = 15; `BROWSER_PROTOCOL_VERSION` = 20; `MAX_FRAME` = 16 MiB; `MAX_INPUT` = 64 KiB; `FLOW_HIGH` = 512 KiB; `FLOW_LOW` = 128 KiB; `ACK_EVERY` = 64 KiB; `LAG_EVICT_MS` = 2000.
 
 #### Scenario: Constants hold their values
 - **WHEN** the exported constants are read

@@ -43,6 +43,45 @@ export const rowChange = (
   return null;
 };
 
+/** A row's change icon kind for the change filters; `local` is archived but not committed or not pushed. */
+export type ChangeKind = 'active' | 'local' | 'archived' | 'conflict' | 'none';
+
+/** The change filter toggles' order. */
+export const CHANGE_KINDS: readonly ChangeKind[] = ['active', 'local', 'archived', 'conflict', 'none'];
+
+const KINDS: Record<ChangeStatus['state'], Exclude<ChangeKind, 'none'>> = {
+  active: 'active',
+  uncommitted: 'local',
+  unpushed: 'local',
+  archived: 'archived',
+  conflict: 'conflict',
+};
+
+/** The kind of a row showing `change`'s icon, `none` without one. */
+export const changeKind = (change: ChangeStatus | null): ChangeKind => (change === null ? 'none' : KINDS[change.state]);
+
+/** The kind of the icon a row shows. */
+export const rowKind = (...args: Parameters<typeof rowChange>): ChangeKind => changeKind(rowChange(...args));
+
+/** Whether a member of the tab reports a worktree with an `openspec/` directory. */
+export const usesOpenSpec = (members: readonly { state: { openspec: boolean } }[]): boolean => members.some((m) => m.state.openspec);
+
+export type FilterGlyph = ChangeGlyph | 'circleSlash';
+export type FilterTone = ChangeTone | 'text';
+
+/** Each change filter toggle's glyph, colour when on, and hover text. */
+export const CHANGE_FILTERS: Record<ChangeKind, { glyph: FilterGlyph; tone: FilterTone; hover: string }> = {
+  active: { glyph: 'tasklist', tone: 'blue', hover: 'Show only worktrees whose change is in progress' },
+  local: { glyph: 'archive', tone: 'amber', hover: 'Show only worktrees whose change is archived but not committed or not pushed' },
+  archived: { glyph: 'archive', tone: 'purple', hover: 'Show only worktrees whose change is archived' },
+  conflict: { glyph: 'alert', tone: 'red', hover: 'Show only worktrees whose change is both active and archived' },
+  none: { glyph: 'circleSlash', tone: 'text', hover: 'Show only worktrees without a change icon' },
+};
+
+/** Octicons (MIT) 16 px `circle-slash` path. */
+export const CIRCLE_SLASH =
+  'M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM3.965 13.096a6.5 6.5 0 0 0 9.131-9.131ZM1.5 8a6.474 6.474 0 0 0 1.404 4.035l9.131-9.131A6.499 6.499 0 0 0 1.5 8Z';
+
 /** Octicons (MIT) 16 px paths of each glyph. */
 export const CHANGE_GLYPHS: Record<ChangeGlyph, string> = {
   tasklist:

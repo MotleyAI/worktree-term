@@ -33,7 +33,7 @@ interface FakePrWatch {
 interface FakeChangeWatch {
   repo: string;
   worktrees: readonly Worktree[];
-  changed: (changes: ChangeStatus[]) => void;
+  changed: (changes: ChangeStatus[], openspec: boolean) => void;
   updates: (readonly Worktree[])[];
   closed: boolean;
 }
@@ -71,7 +71,7 @@ let prsClosed: Promise<void>;
 let prsCloses: number;
 let changeWatches: FakeChangeWatch[];
 /** Change statuses the fake keeps per repo. */
-let changeCache: Map<string, ChangeStatus[]>;
+let changeCache: Map<string, { changes: ChangeStatus[]; openspec: boolean }>;
 /** What closing change statuses waits for. */
 let changesClosed: Promise<void>;
 let changesCloses: number;
@@ -852,16 +852,21 @@ describe('OpenSpec change status', () => {
   });
 
   it('sends kept statuses after repoState and before done', async () => {
-    changeCache.set(REPO, [CHANGE]);
+    changeCache.set(REPO, { changes: [CHANGE], openspec: true });
     const client = await connected();
     const from = client.mark();
     await client.watch(REPO);
     expect(client.messages.slice(from).map((m) => m.t)).toEqual(['repoState', 'changeStatus', 'done']);
-    expect(await client.waitFor('changeStatus', () => true, { from })).toEqual({ t: 'changeStatus', repo: REPO, changes: [CHANGE] });
+    expect(await client.waitFor('changeStatus', () => true, { from })).toEqual({
+      t: 'changeStatus',
+      repo: REPO,
+      changes: [CHANGE],
+      openspec: true,
+    });
   });
 
   it('sends kept pull request and change statuses both before done', async () => {
-    changeCache.set(REPO, [CHANGE]);
+    changeCache.set(REPO, { changes: [CHANGE], openspec: true });
     prCache.set(REPO, [PR]);
     const client = await connected();
     const from = client.mark();
@@ -877,7 +882,7 @@ describe('OpenSpec change status', () => {
     let from = client.mark();
     await client.watch(REPO);
     expect(client.messages.slice(from).map((m) => m.t)).toEqual(['repoState', 'done']);
-    changeCache.set(REPO, []);
+    changeCache.set(REPO, { changes: [], openspec: true });
     from = client.mark();
     await client.watch(REPO);
     expect(client.messages.slice(from).map((m) => m.t)).toEqual(['repoState', 'changeStatus', 'done']);
@@ -889,13 +894,48 @@ describe('OpenSpec change status', () => {
     await a.watch(REPO);
     await b.watch(REPO);
     const [fromA, fromB] = [a.mark(), b.mark()];
-    changeWatches[0]?.changed([CHANGE]);
+    changeWatches[0]?.changed([CHANGE], true);
     for (const [client, from] of [
       [a, fromA],
       [b, fromB],
     ] as const) {
-      expect(await client.waitFor('changeStatus', () => true, { from })).toEqual({ t: 'changeStatus', repo: REPO, changes: [CHANGE] });
+      expect(await client.waitFor('changeStatus', () => true, { from })).toEqual({
+        t: 'changeStatus',
+        repo: REPO,
+        changes: [CHANGE],
+        openspec: true,
+      });
     }
+  });
+
+  it.each([true, false])('sends the kept flag %s from memory with the kept list', async (openspec) => {
+    changeCache.set(REPO, { changes: [], openspec });
+    const client = await connected();
+    const from = client.mark();
+    await client.watch(REPO);
+    expect(client.messages.slice(from).map((m) => m.t)).toEqual(['repoState', 'changeStatus', 'done']);
+    expect(await client.waitFor('changeStatus', () => true, { from })).toEqual({ t: 'changeStatus', repo: REPO, changes: [], openspec });
+  });
+
+  it("sends the service's flag with each changed list", async () => {
+    const client = await connected();
+    await client.watch(REPO);
+    let from = client.mark();
+    changeWatches[0]?.changed([], true);
+    expect(await client.waitFor('changeStatus', () => true, { from })).toEqual({
+      t: 'changeStatus',
+      repo: REPO,
+      changes: [],
+      openspec: true,
+    });
+    from = client.mark();
+    changeWatches[0]?.changed([CHANGE], false);
+    expect(await client.waitFor('changeStatus', () => true, { from })).toEqual({
+      t: 'changeStatus',
+      repo: REPO,
+      changes: [CHANGE],
+      openspec: false,
+    });
   });
 
   it('feeds every worktree change to the change watch', async () => {

@@ -1495,21 +1495,26 @@ describe('not-a-worktree error code', () => {
 });
 
 describe('change status', () => {
-  const changeStatus = (changes: unknown[]): unknown => ({ t: 'changeStatus', repo: REPO, changes });
+  const changeStatus = (changes: unknown[]): unknown => ({ t: 'changeStatus', repo: REPO, changes, openspec: true });
   const withChange = (fields: Record<string, unknown>): unknown => changeStatus([{ ...activeChange, ...fields }]);
   const archived = (fields: Record<string, unknown> = {}): unknown => withChange({ state: 'archived', tasks: null, ...fields });
 
-  it('round-trips two entries and an empty list', () => {
+  it('round-trips two entries and an empty list, with openspec true and false', () => {
     for (const message of [
-      { t: 'changeStatus', repo: REPO, changes: [activeChange, unpushedChange] },
-      { t: 'changeStatus', repo: REPO, changes: [] },
+      { t: 'changeStatus', repo: REPO, changes: [activeChange, unpushedChange], openspec: true },
+      { t: 'changeStatus', repo: REPO, changes: [], openspec: false },
+      { t: 'changeStatus', repo: REPO, changes: [], openspec: true },
     ] satisfies ChangeStatusMessage[]) {
       expect(decodeMessage('daemonToClient', encodeMessage('daemonToClient', message))).toEqual(message);
     }
   });
 
   it('round-trips inside the browser host envelope', () => {
-    const message: MessageOf<'hubToBrowser'> = { t: 'host', host: 2, m: { t: 'changeStatus', repo: REPO, changes: [activeChange] } };
+    const message: MessageOf<'hubToBrowser'> = {
+      t: 'host',
+      host: 2,
+      m: { t: 'changeStatus', repo: REPO, changes: [activeChange], openspec: true },
+    };
     expect(decodeMessage('hubToBrowser', encodeMessage('hubToBrowser', message))).toEqual(message);
   });
 
@@ -1545,15 +1550,19 @@ describe('change status', () => {
       (field) => [`without ${field}`, changeStatus([without(activeChange, field)]), false] as const,
     ),
     ['an extra field', withChange({ title: 'Foo' }), false],
-    ['relative repo', { t: 'changeStatus', repo: 'repo', changes: [] }, false],
-    ['without changes', { t: 'changeStatus', repo: REPO }, false],
+    ['relative repo', { t: 'changeStatus', repo: 'repo', changes: [], openspec: false }, false],
+    ['without changes', { t: 'changeStatus', repo: REPO, openspec: false }, false],
+    ['without openspec', { t: 'changeStatus', repo: REPO, changes: [] }, false],
+    ['openspec null', { t: 'changeStatus', repo: REPO, changes: [], openspec: null }, false],
+    ['openspec "true"', { t: 'changeStatus', repo: REPO, changes: [], openspec: 'true' }, false],
+    ['openspec 1', { t: 'changeStatus', repo: REPO, changes: [], openspec: 1 }, false],
   ];
 
   it.each(cases)('decodes %s: %s', (_name, value, ok) => {
     expect(decodes('daemonToClient', value)).toBe(ok);
   });
 
-  const message = (changes: ChangeStatus[]): ChangeStatusMessage => ({ t: 'changeStatus', repo: REPO, changes });
+  const message = (changes: ChangeStatus[]): ChangeStatusMessage => ({ t: 'changeStatus', repo: REPO, changes, openspec: true });
   const many = (n: number): ChangeStatus[] => paths(n).map((worktree) => ({ ...unpushedChange, worktree }));
 
   const bounded: readonly (readonly [string, ChangeStatusMessage, boolean])[] = [

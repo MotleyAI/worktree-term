@@ -419,8 +419,8 @@ describe('wire golden', () => {
     await expect(JSON.stringify(current, null, 2) + '\n').toMatchFileSnapshot('./wire.golden.json');
   });
 
-  it('is blessed for daemon protocol 14 and browser protocol 19', () => {
-    expect(previousSchema.parse(wireJson).protocolVersions).toEqual({ daemon: 14, browser: 19 });
+  it('is blessed for daemon protocol 15 and browser protocol 20', () => {
+    expect(previousSchema.parse(wireJson).protocolVersions).toEqual({ daemon: 15, browser: 20 });
   });
 
   it('records every sample as valid in its own direction', () => {

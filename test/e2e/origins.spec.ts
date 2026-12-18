@@ -1,11 +1,13 @@
 import type { Locator, Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { addWorktree, git } from '../support/daemon-host.js';
 import type { FakeSsh } from '../support/fake-ssh.js';
 import type { HubHost } from '../support/hub-host.js';
 import { byTestId, groupTab, terminalBox, TID, worktreeAt, worktreeEntry } from './contract.js';
 import {
   confirmAction,
+  detachedWorktree,
   expect,
   hostEntries,
   LOCAL,
@@ -24,6 +26,7 @@ import {
   dropLinks,
   installedRemote,
   listedRows,
+  originUrl,
   plainPath,
   reachable,
   row,
@@ -31,6 +34,7 @@ import {
   sentJson,
   watchesSent,
 } from './origins.js';
+import { changeFilter, changeFilters, changeWorktree, openspecRepo, settled } from './openspec.js';
 import type { WireRecorder } from './wire.js';
 
 const BOX = REMOTE;
@@ -367,6 +371,44 @@ test.describe('worktree rows of every clone', () => {
       .toEqual([{ worktree: repo, checked: true }]);
     expect(wire.sentToHost(LOCAL, from).filter((m) => m.t === 'setChecked')).toEqual([]);
     await expect(checkbox(LOCAL)).not.toBeChecked();
+  });
+});
+
+test.describe('change filters across clones', () => {
+  test('a tab with this machine’s clone using OpenSpec and box’s without shows the toggles; box’s rows count as without an icon', async ({
+    hub,
+    page,
+    ssh,
+  }) => {
+    test.setTimeout(150_000);
+    plainPath(hub);
+    const remote = await installedRemote(hub, ssh, 'box');
+    const local = openspecRepo(join(hub.dir, 'r'), 'app');
+    const active = changeWorktree(local, 'egor/dev-1-foo');
+    git(local, 'remote', 'set-url', 'origin', originUrl('app'));
+    const boxApp = cloneAt(join(remote.home, 'srv', 'app'), 'app', ['fix']);
+    const fix = boxApp.worktrees[0] ?? '';
+    const loose = detachedWorktree(boxApp.repo, 'loose').path;
+    const gone = addWorktree(boxApp.repo, `${boxApp.repo}-gone`, 'gone');
+    writeHubConfig(hub, { repos: [local], hosts: [{ name: 'box', ssh: 'box', repos: [boxApp.repo] }] });
+    await openUi(hub, page);
+    await expect(tabs(page)).toHaveText(['app'], REMOTE_TIMEOUT);
+    await selectRow(page, BOX, gone);
+    await newTerminal(page, 'shell', BOX);
+    git(boxApp.repo, 'worktree', 'remove', '--force', gone);
+    await expect(page.locator(worktreeAt(BOX, gone))).toHaveAttribute('data-gone', 'true', REMOTE_TIMEOUT);
+    await selectRow(page, BOX, fix);
+    await settled(page, [[active, 'active']]);
+    await expect(changeFilters(page)).toHaveCount(5);
+
+    await changeFilter(page, 'none').click();
+    await expect
+      .poll(async () => (await listedRows(page)).sort(), REMOTE_TIMEOUT)
+      .toEqual([row(LOCAL, local), row(BOX, boxApp.repo), row(BOX, fix), row(BOX, loose), row(BOX, gone)].sort());
+
+    await changeFilter(page, 'none').click();
+    await changeFilter(page, 'active').click();
+    await expect.poll(() => listedRows(page)).toEqual([row(LOCAL, active), row(BOX, fix)]);
   });
 });
 

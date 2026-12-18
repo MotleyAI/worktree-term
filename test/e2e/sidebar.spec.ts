@@ -2,12 +2,13 @@ import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import type { Locator, Page } from '@playwright/test';
 import { join } from 'node:path';
 import type { HubHost } from '../support/hub-host.js';
-import { extOrigin, fakeWorktrees, git } from '../support/daemon-host.js';
+import { addWorktree, extOrigin, fakeWorktrees, git } from '../support/daemon-host.js';
 import { COMMANDS, runIn } from './attention-helpers.js';
 import { byTestId, repoTab, termTab, TID, worktreeEntry } from './contract.js';
 import {
   borderOf,
   confirmClose,
+  createShells,
   detachedWorktree,
   expect,
   listedWorktrees,
@@ -25,7 +26,22 @@ import {
   waitScreen,
   watcher,
 } from './fixture.js';
+import {
+  addOpenspecDir,
+  CHANGE_FILTERS,
+  changeFilter,
+  changeFilters,
+  changeIcon,
+  colourOf,
+  MUTED,
+  openspecRepo,
+  removeOpenspecDir,
+  settled,
+  stateWorktree,
+  type ChangeKind,
+} from './openspec.js';
 import { localName } from './origins.js';
+import type { WireRecorder } from './wire.js';
 
 /** `--danger`, as computed. */
 const DANGER = 'rgb(241, 76, 76)';
@@ -36,6 +52,56 @@ const boxOf = async (locator: Locator): Promise<{ x: number; y: number; width: n
   if (box === null) throw new Error('the element is not shown');
   return box;
 };
+
+/** Whether the page received, since `from`, a `changeStatus` of `repo` saying it uses no OpenSpec. */
+const withoutOpenspec = (wire: WireRecorder, repo: string, from: number): boolean =>
+  wire.receivedFromHost(LOCAL, from).some((m) => m.t === 'changeStatus' && m.repo === repo && m.openspec === false);
+
+/** Storage keys the page wrote before the change filters existed. */
+const KNOWN_KEYS = [
+  'wtd.token',
+  'wtd.reloadedFor',
+  'wtd.remote',
+  'wtd.repo',
+  'wtd.worktrees',
+  'wtd.filters',
+  'wtd.openFilters',
+  'wtd.searches',
+  'wtd.sidebarWidth',
+];
+
+/** Test ids (else tag names) of the sidebar's controls outside the worktree rows, in document order. */
+const headerControls = (page: Page): Promise<string[]> =>
+  page
+    .getByRole('navigation')
+    .evaluate((nav) =>
+      [...nav.querySelectorAll('input, button, select, a, [tabindex]')]
+        .filter((el) => el.closest('[data-testid="worktree"]') === null)
+        .map((el) => el.getAttribute('data-testid') ?? el.tagName),
+    );
+
+/** The sidebar's text outside the worktree rows. */
+const headerText = (page: Page): Promise<string> =>
+  page.getByRole('navigation').evaluate((nav) => {
+    const copy = nav.cloneNode(true);
+    if (!(copy instanceof HTMLElement)) return '';
+    for (const row of copy.querySelectorAll('[data-testid="worktree"]')) row.remove();
+    return copy.textContent;
+  });
+
+/** The sidebar's first control or text, in document order: a test id (else tag name), or `text:<text>`. */
+const firstInHeader = (page: Page): Promise<string | null> =>
+  page.getByRole('navigation').evaluate((nav) => {
+    const walker = document.createTreeWalker(nav, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+      if (node instanceof Text) {
+        if (node.data.trim() !== '') return `text:${node.data}`;
+      } else if (node instanceof Element && node.matches('input, button, select, a, svg')) {
+        return node.getAttribute('data-testid') ?? node.tagName;
+      }
+    }
+    return null;
+  });
 
 test.describe('worktree sidebar', () => {
   test('labels show the branch, or the directory and short head when detached, with the path on hover', async ({ hub, page }) => {
@@ -500,8 +566,11 @@ test.describe('"Open" filter', () => {
       expect(on).not.toBe(taken);
   });
 
-  test('at the minimum sidebar width both switches lie wholly inside the sidebar and toggle on click', async ({ hub, page }) => {
-    const { repo } = makeRepoWith(hub, 'app', []);
+  test('at the minimum sidebar width in an OpenSpec repo the search, both switches and the five change filters lie wholly inside the sidebar and work', async ({
+    hub,
+    page,
+  }) => {
+    const repo = openspecRepo(join(hub.dir, 'repos'), 'app');
     hub.writeRepos([repo]);
     await openUi(hub, page);
     await page.evaluate(() => {
@@ -509,10 +578,12 @@ test.describe('"Open" filter', () => {
     });
     await page.reload();
     await expect(page.locator(byTestId(TID.sidebarResizer))).toHaveAttribute('aria-valuenow', '160');
+    await expect(changeFilters(page)).toHaveCount(5);
     const sidebar = await boxOf(page.getByRole('navigation'));
+    const search = page.locator(byTestId(TID.worktreeSearch));
 
-    for (const toggle of [starredSwitch(page), openSwitch(page)]) {
-      const box = await boxOf(toggle);
+    for (const control of [search, starredSwitch(page), openSwitch(page), ...CHANGE_FILTERS.map((f) => changeFilter(page, f.kind))]) {
+      const box = await boxOf(control);
       expect(box.width).toBeGreaterThan(0);
       expect(box.height).toBeGreaterThan(0);
       expect(box.x).toBeGreaterThanOrEqual(sidebar.x);
@@ -520,12 +591,19 @@ test.describe('"Open" filter', () => {
       expect(box.x + box.width).toBeLessThanOrEqual(sidebar.x + sidebar.width);
       expect(box.y + box.height).toBeLessThanOrEqual(sidebar.y + sidebar.height);
     }
+    await search.click();
+    await page.keyboard.type('ma');
+    await expect(search).toHaveValue('ma');
     await starredSwitch(page).click();
     await expect(starredSwitch(page)).toBeChecked();
     await expect(openSwitch(page)).not.toBeChecked();
     await openSwitch(page).click();
     await expect(openSwitch(page)).toBeChecked();
     await expect(starredSwitch(page)).toBeChecked();
+    for (const { kind } of CHANGE_FILTERS) {
+      await changeFilter(page, kind).click();
+      await expect(changeFilter(page, kind)).toHaveAttribute('aria-pressed', 'true');
+    }
   });
 });
 
@@ -585,6 +663,356 @@ test.describe('default selection', () => {
     await selectedEntry(page, b);
     await expect(page.locator(checkbox(b))).not.toBeChecked();
     expect((await listedWorktrees(page)).sort()).toEqual([b, c].sort());
+  });
+
+  test('turning a change filter on leaves the default selection', async ({ hub, page }) => {
+    const repo = openspecRepo(join(hub.dir, 'repos'), 'app');
+    const archived = stateWorktree(repo, 'egor/dev-1-done', 'archived');
+    hub.writeRepos([repo]);
+    await openUi(hub, page);
+    await selectedEntry(page, repo);
+    await settled(page, [[archived, 'archived']]);
+
+    await changeFilter(page, 'archived').click();
+    await expect(changeFilter(page, 'archived')).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(async () => (await listedWorktrees(page)).sort()).toEqual([repo, archived].sort());
+    await selectedEntry(page, repo);
+  });
+
+  test('at first show ignores a change filter stored as on', async ({ hub, page }) => {
+    const repo = openspecRepo(join(hub.dir, 'repos'), 'app');
+    const archived = stateWorktree(repo, 'egor/dev-1-done', 'archived');
+    hub.writeRepos([repo]);
+    await openUi(hub, page);
+    await settled(page, [[archived, 'archived']]);
+    await changeFilter(page, 'archived').click();
+    await expect(changeFilter(page, 'archived')).toHaveAttribute('aria-pressed', 'true');
+    await page.evaluate(() => {
+      localStorage.removeItem('wtd.worktrees');
+    });
+
+    await page.reload();
+    await expect(changeFilter(page, 'archived')).toHaveAttribute('aria-pressed', 'true');
+    await settled(page, [[archived, 'archived']]);
+    await selectedEntry(page, repo);
+    expect((await listedWorktrees(page)).sort()).toEqual([repo, archived].sort());
+  });
+});
+
+test.describe('sidebar header', () => {
+  test('has no "Worktrees" title; the name search is its first control', async ({ hub, page }) => {
+    const { repo } = makeRepoWith(hub, 'app', ['feat']);
+    hub.writeRepos([repo]);
+    await openUi(hub, page);
+    await expect(page.locator(worktreeEntry(repo))).toBeVisible();
+    expect(await headerText(page)).not.toContain('Worktrees');
+    expect(await firstInHeader(page)).toBe(TID.worktreeSearch);
+    expect(await headerControls(page)).toEqual([TID.worktreeSearch, TID.filterChecked, TID.filterOpen]);
+  });
+});
+
+test.describe('change filters', () => {
+  const sortedListed = async (page: Page): Promise<string[]> => (await listedWorktrees(page)).sort();
+  const FIVE = CHANGE_FILTERS.map((f) => f.tid);
+
+  /** An OpenSpec repo `app` whose main worktree, selected, has no change, with a worktree per change state, a detached one and a gone one with a terminal. */
+  const allKinds = async (hub: HubHost, page: Page) => {
+    const repo = openspecRepo(join(hub.dir, 'repos'), 'app');
+    const active = stateWorktree(repo, 'egor/dev-1-active', 'active');
+    const uncommitted = stateWorktree(repo, 'egor/dev-2-uncommitted', 'uncommitted');
+    const unpushed = stateWorktree(repo, 'egor/dev-3-unpushed', 'unpushed');
+    const archived = stateWorktree(repo, 'egor/dev-4-archived', 'archived');
+    const conflict = stateWorktree(repo, 'egor/dev-5-conflict', 'conflict');
+    const detached = detachedWorktree(repo, 'loose').path;
+    const gone = addWorktree(repo, `${repo}.worktrees/gone`, 'gone');
+    hub.writeRepos([repo]);
+    await openUi(hub, page);
+    await createShells(await watcher(hub, repo), [gone]);
+    git(repo, 'worktree', 'remove', '--force', gone);
+    await expect(page.locator(worktreeEntry(gone))).toHaveAttribute('data-gone', 'true');
+    await selectWorktree(page, repo);
+    await settled(page, [
+      [active, 'active'],
+      [uncommitted, 'uncommitted'],
+      [unpushed, 'unpushed'],
+      [archived, 'archived'],
+      [conflict, 'conflict'],
+    ]);
+    return { repo, active, uncommitted, unpushed, archived, conflict, detached, gone };
+  };
+
+  /** The `d` of every path of `locator`'s glyph. */
+  const glyphOf = (locator: Locator): Promise<string> =>
+    locator.evaluate((el) => [...el.querySelectorAll('svg path')].map((p) => p.getAttribute('d') ?? '').join(' '));
+
+  test('are shown after "Open", in order and all off, in a repo with OpenSpec and no change', async ({ hub, page }) => {
+    const repo = openspecRepo(join(hub.dir, 'repos'), 'app');
+    hub.writeRepos([repo]);
+    await openUi(hub, page);
+    await expect(changeFilters(page)).toHaveCount(5);
+    expect(await headerControls(page)).toEqual([TID.worktreeSearch, TID.filterChecked, TID.filterOpen, ...FIVE]);
+    for (const { kind } of CHANGE_FILTERS) await expect(changeFilter(page, kind)).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  test('are not shown in a repo without OpenSpec', async ({ hub, page, wire }) => {
+    const { repo } = makeRepoWith(hub, 'app', ['feat']);
+    hub.writeRepos([repo]);
+    const from = wire.markReceived();
+    await openUi(hub, page);
+    await expect(page.locator(worktreeEntry(repo))).toBeVisible();
+    await expect(page.locator(byTestId(TID.filterOpen))).toBeVisible();
+    await expect.poll(() => withoutOpenspec(wire, repo, from)).toBe(true);
+    await expect(changeFilters(page)).toHaveCount(0);
+    expect(await headerControls(page)).toEqual([TID.worktreeSearch, TID.filterChecked, TID.filterOpen]);
+  });
+
+  test('show only a glyph, with their hover text as title and accessible name', async ({ hub, page }) => {
+    const repo = openspecRepo(join(hub.dir, 'repos'), 'app');
+    hub.writeRepos([repo]);
+    await openUi(hub, page);
+    await expect(changeFilters(page)).toHaveCount(5);
+    for (const { kind, hover } of CHANGE_FILTERS) {
+      const toggle = changeFilter(page, kind);
+      expect(await toggle.evaluate((el) => el.tagName)).toBe('BUTTON');
+      expect((await toggle.innerText()).trim()).toBe('');
+      await expect(toggle.locator('svg')).toHaveCount(1);
+      await expect(toggle).toHaveAttribute('title', hover);
+      await expect(toggle).toHaveAttribute('aria-label', hover);
+    }
+  });
+
+  test('turned on, each shows its glyph in its icon colour on another background, pressed', async ({ hub, page }) => {
+    const repo = openspecRepo(join(hub.dir, 'repos'), 'app');
+    hub.writeRepos([repo]);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openUi(hub, page);
+    await expect(changeFilters(page)).toHaveCount(5);
+    const background = (locator: Locator): Promise<string> => locator.evaluate((el) => getComputedStyle(el).backgroundColor);
+    for (const { kind, on } of CHANGE_FILTERS) {
+      const toggle = changeFilter(page, kind);
+      await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+      await expect.poll(() => colourOf(toggle)).toBe(MUTED);
+      const off = await background(toggle);
+      await toggle.click();
+      await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+      await expect.poll(() => colourOf(toggle), { message: kind }).toBe(on);
+      await expect.poll(() => background(toggle), { message: kind }).not.toBe(off);
+      await toggle.click();
+      await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    }
+  });
+
+  test('each lists the worktrees of its kind and the selected one, with the glyph of their icon', async ({ hub, page }) => {
+    test.setTimeout(90_000);
+    const k = await allKinds(hub, page);
+    const expected: [ChangeKind, string[]][] = [
+      ['active', [k.active]],
+      ['local', [k.uncommitted, k.unpushed]],
+      ['archived', [k.archived]],
+      ['conflict', [k.conflict]],
+      ['none', [k.detached, k.gone]],
+    ];
+    for (const [kind, rows] of expected) {
+      await changeFilter(page, kind).click();
+      await expect.poll(() => sortedListed(page), { message: kind }).toEqual([k.repo, ...rows].sort());
+      await changeFilter(page, kind).click();
+      await expect.poll(() => sortedListed(page)).toHaveLength(8);
+    }
+    await expect(page.locator(worktreeEntry(k.repo))).toHaveAttribute('aria-selected', 'true');
+
+    const tasklist = await glyphOf(changeIcon(page, k.active));
+    const archiveGlyph = await glyphOf(changeIcon(page, k.archived));
+    const alert = await glyphOf(changeIcon(page, k.conflict));
+    expect(await glyphOf(changeFilter(page, 'active'))).toBe(tasklist);
+    expect(await glyphOf(changeFilter(page, 'local'))).toBe(archiveGlyph);
+    expect(await glyphOf(changeFilter(page, 'archived'))).toBe(archiveGlyph);
+    expect(await glyphOf(changeFilter(page, 'conflict'))).toBe(alert);
+    const none = await glyphOf(changeFilter(page, 'none'));
+    expect(none).not.toBe('');
+    expect([tasklist, archiveGlyph, alert]).not.toContain(none);
+  });
+
+  test('list the worktrees matching any toggle that is on', async ({ hub, page }) => {
+    test.setTimeout(90_000);
+    const k = await allKinds(hub, page);
+    await changeFilter(page, 'active').click();
+    await changeFilter(page, 'archived').click();
+    await expect.poll(() => sortedListed(page)).toEqual([k.repo, k.active, k.archived].sort());
+  });
+
+  test('with none on, list every worktree', async ({ hub, page }) => {
+    test.setTimeout(90_000);
+    const k = await allKinds(hub, page);
+    for (const { kind } of CHANGE_FILTERS) await expect(changeFilter(page, kind)).toHaveAttribute('aria-pressed', 'false');
+    expect(await sortedListed(page)).toEqual(
+      [k.repo, k.active, k.uncommitted, k.unpushed, k.archived, k.conflict, k.detached, k.gone].sort(),
+    );
+  });
+
+  test('combine with "Starred" and the name search', async ({ hub, page }) => {
+    const repo = openspecRepo(join(hub.dir, 'repos'), 'app');
+    const a = stateWorktree(repo, 'feat/a', 'archived');
+    const b = stateWorktree(repo, 'feat/b', 'archived');
+    const c = stateWorktree(repo, 'feat/c', 'active');
+    const d = stateWorktree(repo, 'fix/d', 'archived');
+    hub.writeRepos([repo]);
+    await openUi(hub, page);
+    const client = await watcher(hub, repo);
+    for (const path of [a, c, d]) await client.ok({ t: 'setChecked', worktree: path, checked: true });
+    for (const path of [a, c, d]) await expect(page.locator(checkbox(path))).toBeChecked();
+    await selectWorktree(page, repo);
+    await settled(page, [
+      [a, 'archived'],
+      [b, 'archived'],
+      [c, 'active'],
+      [d, 'archived'],
+    ]);
+
+    await changeFilter(page, 'archived').click();
+    await page.locator(byTestId(TID.filterChecked)).check();
+    await page.locator(byTestId(TID.worktreeSearch)).fill('feat');
+    await expect.poll(() => sortedListed(page)).toEqual([repo, a].sort());
+  });
+
+  test('combine with "Open"', async ({ hub, page }) => {
+    const repo = openspecRepo(join(hub.dir, 'repos'), 'app');
+    const a = stateWorktree(repo, 'egor/dev-1-a', 'active');
+    const b = stateWorktree(repo, 'egor/dev-2-b', 'active');
+    const c = stateWorktree(repo, 'egor/dev-3-c', 'archived');
+    const d = addWorktree(repo, `${repo}.worktrees/d`, 'd');
+    hub.writeRepos([repo]);
+    await openUi(hub, page);
+    await createShells(await watcher(hub, repo), [a, c]);
+    await selectWorktree(page, d);
+    await settled(page, [
+      [a, 'active'],
+      [b, 'active'],
+      [c, 'archived'],
+    ]);
+
+    await changeFilter(page, 'active').click();
+    await page.locator(byTestId(TID.filterOpen)).check();
+    await expect.poll(() => sortedListed(page)).toEqual([a, d].sort());
+  });
+
+  test('keep the selected worktree listed and selected', async ({ hub, page }) => {
+    const repo = openspecRepo(join(hub.dir, 'repos'), 'app');
+    const active = stateWorktree(repo, 'egor/dev-1-a', 'active');
+    const archived = stateWorktree(repo, 'egor/dev-2-b', 'archived');
+    hub.writeRepos([repo]);
+    await openUi(hub, page);
+    await selectWorktree(page, active);
+    await settled(page, [
+      [active, 'active'],
+      [archived, 'archived'],
+    ]);
+
+    await changeFilter(page, 'archived').click();
+    await expect.poll(() => sortedListed(page)).toEqual([active, archived].sort());
+    await expect(page.locator(worktreeEntry(active))).toHaveAttribute('aria-selected', 'true');
+  });
+
+  test('belong to their repo tab and persist across a reload', async ({ hub, page }) => {
+    const repo = openspecRepo(join(hub.dir, 'repos'), 'app');
+    const active = stateWorktree(repo, 'egor/dev-1-a', 'active');
+    const archived = stateWorktree(repo, 'egor/dev-2-b', 'archived');
+    const plain = addWorktree(repo, `${repo}.worktrees/plain`, 'plain');
+    const second = openspecRepo(join(hub.dir, 'repos'), 'second');
+    const other = stateWorktree(second, 'egor/dev-3-c', 'archived');
+    hub.writeRepos([repo, second]);
+    await openUi(hub, page);
+    await selectRepo(page, repo);
+    await selectWorktree(page, repo);
+    await settled(page, [
+      [active, 'active'],
+      [archived, 'archived'],
+    ]);
+    await changeFilter(page, 'active').click();
+    await changeFilter(page, 'none').click();
+    await expect.poll(() => sortedListed(page)).toEqual([repo, active, plain].sort());
+
+    await selectRepo(page, second);
+    await expect(changeFilters(page)).toHaveCount(5);
+    for (const { kind } of CHANGE_FILTERS) await expect(changeFilter(page, kind)).toHaveAttribute('aria-pressed', 'false');
+    await expect.poll(() => sortedListed(page)).toEqual([second, other].sort());
+
+    await page.reload();
+    await expect(page.locator(repoTab(second))).toHaveAttribute('aria-selected', 'true');
+    await expect(changeFilters(page)).toHaveCount(5);
+    for (const { kind } of CHANGE_FILTERS) await expect(changeFilter(page, kind)).toHaveAttribute('aria-pressed', 'false');
+    await expect.poll(() => sortedListed(page)).toEqual([second, other].sort());
+
+    await selectRepo(page, repo);
+    for (const { kind } of CHANGE_FILTERS)
+      await expect(changeFilter(page, kind)).toHaveAttribute('aria-pressed', String(kind === 'active' || kind === 'none'));
+    await settled(page, [[active, 'active']]);
+    await expect.poll(() => sortedListed(page)).toEqual([repo, active, plain].sort());
+    await expect(page.locator(worktreeEntry(archived))).toHaveCount(0);
+  });
+
+  test('switching to a tab with another setting shows it without a transition', async ({ hub, page }) => {
+    const repo = openspecRepo(join(hub.dir, 'repos'), 'app');
+    const second = openspecRepo(join(hub.dir, 'repos'), 'second');
+    hub.writeRepos([repo, second]);
+    await openUi(hub, page);
+    await selectRepo(page, repo);
+    await page.addStyleTag({ content: '* , *::before, *::after { transition-duration: 10s !important; }' });
+    const animating = (): Promise<boolean> =>
+      changeFilter(page, 'archived').evaluate((el) => el.getAnimations({ subtree: true }).some((a) => a.playState === 'running'));
+    await changeFilter(page, 'archived').click();
+    await expect(changeFilter(page, 'archived')).toHaveAttribute('aria-pressed', 'true');
+
+    await selectRepo(page, second);
+    await expect(changeFilter(page, 'archived')).toHaveAttribute('aria-pressed', 'false');
+    expect(await animating()).toBe(false);
+    await selectRepo(page, repo);
+    await expect(changeFilter(page, 'archived')).toHaveAttribute('aria-pressed', 'true');
+    expect(await animating()).toBe(false);
+  });
+
+  test('stored as on, filter nothing while the repo has no OpenSpec, and apply again once it has', async ({ hub, page, wire }) => {
+    const repo = openspecRepo(join(hub.dir, 'repos'), 'app');
+    const plain = addWorktree(repo, `${repo}.worktrees/plain`, 'plain');
+    hub.writeRepos([repo]);
+    await openUi(hub, page);
+    await selectWorktree(page, repo);
+    await changeFilter(page, 'archived').click();
+    await expect.poll(() => listedWorktrees(page)).toEqual([repo]);
+    removeOpenspecDir(repo);
+    removeOpenspecDir(plain);
+    await expect(changeFilters(page)).toHaveCount(0);
+
+    const from = wire.markReceived();
+    await page.reload();
+    await expect(page.locator(worktreeEntry(plain))).toBeVisible();
+    await expect.poll(() => withoutOpenspec(wire, repo, from)).toBe(true);
+    await expect(changeFilters(page)).toHaveCount(0);
+    expect(await sortedListed(page)).toEqual([repo, plain].sort());
+
+    addOpenspecDir(plain);
+    await expect(changeFilter(page, 'archived')).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(() => listedWorktrees(page)).toEqual([repo]);
+  });
+
+  test('a refused storage write still narrows the list and is reported on the page', async ({ hub, page }) => {
+    const repo = openspecRepo(join(hub.dir, 'repos'), 'app');
+    const plain = addWorktree(repo, `${repo}.worktrees/plain`, 'plain');
+    hub.writeRepos([repo]);
+    await page.addInitScript((known) => {
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- called below with each storage as `this`
+      const setItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (this: Storage, key: string, value: string): void {
+        if (key.startsWith('wtd.') && !known.includes(key)) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+        setItem.call(this, key, value);
+      };
+    }, KNOWN_KEYS);
+    await openUi(hub, page);
+    await selectWorktree(page, repo);
+    await expect(page.locator(worktreeEntry(plain))).toBeVisible();
+    await expect(page.locator(byTestId(TID.notice))).toHaveCount(0);
+    await changeFilter(page, 'archived').click();
+    await expect.poll(() => listedWorktrees(page)).toEqual([repo]);
+    await expect(page.locator(byTestId(TID.notice))).toContainText("Saving the page's settings failed: The quota has been exceeded.");
   });
 });
 

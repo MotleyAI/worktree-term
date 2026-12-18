@@ -51,6 +51,14 @@ const rightClick = async (page: Page): Promise<void> => {
   await control(page).click({ button: 'right', force: true });
 };
 
+/** Clicks the sidebar's empty space below its rows. */
+const clickBelowRows = async (page: Page): Promise<void> => {
+  const nav = page.getByRole('navigation');
+  const box = await nav.boundingBox();
+  if (box === null) throw new Error('the sidebar is not shown');
+  await nav.click({ position: { x: 10, y: box.height - 10 } });
+};
+
 /** Right-clicks until the form opens: a right-click before the hub's `editor` arrived opens nothing. */
 const openForm = async (page: Page): Promise<void> => {
   await expect(async () => {
@@ -445,7 +453,7 @@ test.describe('editing the editor command', () => {
     const closers: [string, () => Promise<void>][] = [
       ['Escape', () => field(page).press('Escape')],
       ['Cancel', () => form(page).locator(byTestId(TID.editorCancel)).click()],
-      ['outside', () => page.locator('.sidebar-title').click()],
+      ['outside', () => clickBelowRows(page)],
     ];
     for (const [name, close] of closers) {
       await openForm(page); // NOSONAR(S9382) — one closer after another

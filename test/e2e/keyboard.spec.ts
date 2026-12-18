@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { join } from 'node:path';
 import { byTestId, repoTab, terminalBox, termTab, TID, worktreeEntry } from './contract.js';
 import {
   activeTerm,
@@ -22,6 +23,7 @@ import {
   waitScreen,
   watcher,
 } from './fixture.js';
+import { changeFilter, openspecRepo, settled, stateWorktree } from './openspec.js';
 import { createsSent, createTerms, leaf, paneBox, split, storeTabs } from './panes.js';
 
 const checkbox = (path: string): string => `${worktreeEntry(path)} input[type="checkbox"]`;
@@ -83,6 +85,29 @@ test.describe('worktree navigation', () => {
     await page.keyboard.press('Alt+ArrowUp');
     await selected(page, a);
     await pressStays(page, 'Alt+ArrowUp', a);
+  });
+
+  test('Alt+Down and Alt+Up move through the worktrees listed under the "In progress" change filter', async ({ hub, page }) => {
+    const repo = openspecRepo(join(hub.dir, 'repos'), 'app');
+    const a = stateWorktree(repo, 'egor/dev-1-a', 'active');
+    const b = stateWorktree(repo, 'egor/dev-2-b', 'archived');
+    const c = stateWorktree(repo, 'egor/dev-3-c', 'active');
+    hub.writeRepos([repo]);
+    await openUi(hub, page);
+    await settled(page, [
+      [a, 'active'],
+      [b, 'archived'],
+      [c, 'active'],
+    ]);
+    expect(await listedWorktrees(page)).toEqual([repo, a, b, c]);
+    await selectWorktree(page, a);
+    await changeFilter(page, 'active').click();
+    await expect.poll(() => listedWorktrees(page)).toEqual([a, c]);
+
+    await page.keyboard.press('Alt+ArrowDown');
+    await selected(page, c);
+    await page.keyboard.press('Alt+ArrowUp');
+    await selected(page, a);
   });
 
   test('Alt+Down at the last listed worktree and Alt+Up at the first change nothing', async ({ hub, page }) => {

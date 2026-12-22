@@ -189,8 +189,9 @@ describe('removeContainersMounting', () => {
     vi.stubEnv('WTD_DOCKER', wrapper);
     const started = Date.now();
     try {
-      expect(await removeContainersMounting(['/w/a'], 300)).toEqual({ ok: false, failure: 'timed-out', reason: 'timed out' });
-      expect(Date.now() - started).toBeLessThan(3000);
+      // 1500 ms leaves a loaded shell time to fork the helper before the kill.
+      expect(await removeContainersMounting(['/w/a'], 1500)).toEqual({ ok: false, failure: 'timed-out', reason: 'timed out' });
+      expect(Date.now() - started).toBeLessThan(4000);
     } finally {
       process.kill(Number(readFileSync(helperPid, 'utf8')), 'SIGKILL');
     }

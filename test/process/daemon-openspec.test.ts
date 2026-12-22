@@ -193,13 +193,16 @@ describe('active changes', () => {
     expect(entry(m.changes, wt)).toEqual({ worktree: wt, id: ID, state: 'active', tasks: { done: 8, total: 9 } });
   });
 
-  it('takes the id of a branch without a user segment', async () => {
-    const wt = changeWorktree('dev_2_bar', 'dev-2-bar', '- [ ] a\n');
+  it.each([
+    ['a branch without a user segment', 'dev_2_bar', 'dev-2-bar'],
+    ['a branch with runs of separators', 'egor/dev-4-with-__x_-y', 'dev-4-with-x-y'],
+  ])('takes the id of %s', async (_label, branch, id) => {
+    const wt = changeWorktree(branch, id, '- [ ] a\n');
     await start();
     const client = await host.client();
     await client.watch(repo);
     const m = await statuses(client, 0, (cs) => entry(cs, wt) !== undefined);
-    expect(entry(m.changes, wt)).toEqual({ worktree: wt, id: 'dev-2-bar', state: 'active', tasks: { done: 0, total: 1 } });
+    expect(entry(m.changes, wt)).toEqual({ worktree: wt, id, state: 'active', tasks: { done: 0, total: 1 } });
   });
 
   it('lists no entry without openspec, without a folder, detached, or for an id not looked up', async () => {

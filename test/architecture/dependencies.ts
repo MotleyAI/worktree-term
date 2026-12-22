@@ -28,6 +28,7 @@ export const ALLOWLIST: Readonly<Record<string, readonly string[]>> = {
   'platform.memory': ['fs'],
   'platform.scopes': ['child_process', 'fs'],
   'platform.mounts': ['child_process', 'fs'],
+  'platform.containers': ['child_process', 'fs', 'zod'],
   'daemon.worktrees': ['fs', 'child_process'],
   'daemon.terminals': ['@homebridge/node-pty-prebuilt-multiarch', '@xterm/headless', '@xterm/addon-serialize', 'fs'],
   'daemon.state': ['zod'],

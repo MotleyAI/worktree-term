@@ -58,7 +58,8 @@ describe.skipIf(!reachable)('removeContainersMounting against a real Docker daem
     const sibling = start(`${path}x`, '/work');
     const atDestination = start(join(dir, 'other'), path);
     const result = await removeContainersMounting([path]);
-    expect(result.ok && [...result.removed].sort((a, b) => a.localeCompare(b))).toEqual(
+    expect(result.ok).toBe(true);
+    expect(result.ok ? [...result.removed].sort((a, b) => a.localeCompare(b)) : []).toEqual(
       [mounting, inside].sort((a, b) => a.localeCompare(b)),
     );
     expect(runningOfTest().sort((a, b) => a.localeCompare(b))).toEqual([sibling, atDestination].sort((a, b) => a.localeCompare(b)));

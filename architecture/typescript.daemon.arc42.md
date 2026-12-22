@@ -17,6 +17,7 @@ flowchart TD
     platform__files["Files"]
     platform__memory["Memory"]
     platform__scopes["Scopes"]
+    platform__containers["Containers"]
   end
   subgraph daemon["Daemon"]
     daemon__worktrees["Worktrees"]
@@ -36,6 +37,7 @@ flowchart TD
   daemon__main --> daemon__state
   daemon__main --> platform__memory
   daemon__main --> platform__scopes
+  daemon__main --> platform__containers
   daemon__server --> daemon__worktrees
   daemon__server --> daemon__terminals
   daemon__server --> daemon__state
@@ -43,7 +45,7 @@ flowchart TD
   daemon__main --> daemon__openspec
   cli --> daemon__main
   classDef leaf fill:none;
-  class protocol,platform__files,platform__memory,platform__scopes,daemon__worktrees,daemon__terminals,daemon__state,daemon__prs,daemon__openspec,daemon__server,daemon__main,cli leaf;
+  class protocol,platform__files,platform__memory,platform__scopes,platform__containers,daemon__worktrees,daemon__terminals,daemon__state,daemon__prs,daemon__openspec,daemon__server,daemon__main,cli leaf;
 ```
 <!-- /likec4:daemon -->
 

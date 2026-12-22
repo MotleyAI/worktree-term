@@ -2,7 +2,7 @@
 
 ## Purpose & context
 
-Node-only infrastructure shared by daemon, hub and CLI: XDG paths and file I/O (`files`); reaching a host's daemon over its socket, with auto-start, or over `ssh` (`dialer`); installing the bundle locally or over `ssh` (`install`); sampling process, cgroup and system memory into a rotating log (`memory`); running a process in a systemd user scope of its own (`scopes`); mounting a remote directory over `sshfs` and unmounting it (`mounts`).
+Node-only infrastructure shared by daemon, hub and CLI: XDG paths and file I/O (`files`); reaching a host's daemon over its socket, with auto-start, or over `ssh` (`dialer`); installing the bundle locally or over `ssh` (`install`); sampling process, cgroup and system memory into a rotating log (`memory`); running a process in a systemd user scope of its own (`scopes`); mounting a remote directory over `sshfs` and unmounting it (`mounts`); removing the running containers that bind-mount a directory (`containers`).
 
 ## Building blocks
 
@@ -19,6 +19,7 @@ flowchart TD
     platform__memory["Memory"]
     platform__scopes["Scopes"]
     platform__mounts["Mounts"]
+    platform__containers["Containers"]
   end
   subgraph daemon["Daemon"]
     daemon__main["Main"]
@@ -39,6 +40,7 @@ flowchart TD
   daemon --> platform__files
   daemon__main --> platform__memory
   daemon__main --> platform__scopes
+  daemon__main --> platform__containers
   hub__server --> platform__files
   hub__config --> platform__files
   hub__links --> platform__dialer
@@ -50,7 +52,7 @@ flowchart TD
   cli --> platform__dialer
   cli --> platform__install
   classDef leaf fill:none;
-  class platform__files,platform__dialer,platform__install,platform__memory,platform__scopes,platform__mounts,daemon__main,hub__server,hub__links,hub__config,hub__main,cli leaf;
+  class platform__files,platform__dialer,platform__install,platform__memory,platform__scopes,platform__mounts,platform__containers,daemon__main,hub__server,hub__links,hub__config,hub__main,cli leaf;
 ```
 <!-- /likec4:platform -->
 

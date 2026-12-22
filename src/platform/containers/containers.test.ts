@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { waitUntil } from '../../../test/support/daemon-host.js';
 import { bind, FakeDocker, volume, type DockerCommand } from '../../../test/support/fake-docker.js';
-import { containerRoots, removeContainersMounting } from './index.js';
+import { containerRoots, removeContainersMounting, type ContainerRemoval } from './index.js';
 
 const UNREACHABLE = 'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?';
 
@@ -25,6 +25,12 @@ afterEach(() => {
 
 const sorted = (ids: readonly string[]): string[] => [...ids].sort((a, b) => a.localeCompare(b));
 
+/** The ids `result` removed, sorted; throws when the removal failed. */
+const removedIds = (result: ContainerRemoval): string[] => {
+  if (!result.ok) throw new Error(`the removal failed: ${result.reason}`);
+  return sorted(result.removed);
+};
+
 /** The ids the last `rm` call was given, sorted; empty without one. */
 const rmIds = (): string[] =>
   sorted(
@@ -40,8 +46,7 @@ describe('removeContainersMounting', () => {
     const inside = docker.run([bind('/w/a/sub')]);
     const slashed = docker.run([bind('/w/a/')]);
     const sibling = docker.run([bind('/w/ab')]);
-    const result = await removeContainersMounting(['/w/a']);
-    expect(result.ok && sorted(result.removed)).toEqual(sorted([exact, inside, slashed]));
+    expect(removedIds(await removeContainersMounting(['/w/a']))).toEqual(sorted([exact, inside, slashed]));
     expect(docker.running()).toEqual([sibling]);
     expect(rmIds()).toEqual(sorted([exact, inside, slashed]));
   });
@@ -74,8 +79,7 @@ describe('removeContainersMounting', () => {
     const real = docker.run([bind('/data/w/a')]);
     const lexical = docker.run([bind('/home/u/w/a/x')]);
     const other = docker.run([bind('/data/w/b')]);
-    const result = await removeContainersMounting(['/home/u/w/a', '/data/w/a']);
-    expect(result.ok && sorted(result.removed)).toEqual(sorted([real, lexical]));
+    expect(removedIds(await removeContainersMounting(['/home/u/w/a', '/data/w/a']))).toEqual(sorted([real, lexical]));
     expect(docker.running()).toEqual([other]);
   });
 
@@ -83,8 +87,7 @@ describe('removeContainersMounting', () => {
     const dotted = docker.run([bind('/w/./a/sub')]);
     const doubled = docker.run([bind('/w//a')]);
     const escaping = docker.run([bind('/w/a/../ab')]);
-    const result = await removeContainersMounting(['/w/a/']);
-    expect(result.ok && sorted(result.removed)).toEqual(sorted([dotted, doubled]));
+    expect(removedIds(await removeContainersMounting(['/w/a/']))).toEqual(sorted([dotted, doubled]));
     expect(docker.running()).toEqual([escaping]);
   });
 
@@ -163,9 +166,8 @@ describe('removeContainersMounting', () => {
   it('fails naming a missing Docker program', async () => {
     const missing = join(dir, 'nowhere', 'docker');
     vi.stubEnv('WTD_DOCKER', missing);
-    const result = await removeContainersMounting(['/w/a']);
-    expect(result).toMatchObject({ ok: false, failure: 'missing' });
-    expect(!result.ok && result.reason).toContain(missing);
+    const naming: unknown = expect.stringContaining(missing);
+    expect(await removeContainersMounting(['/w/a'])).toEqual({ ok: false, failure: 'missing', reason: naming });
   });
 
   it.each(['ps', 'inspect', 'rm'] satisfies DockerCommand[])(

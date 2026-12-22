@@ -117,10 +117,7 @@ interface Placement {
 }
 
 /** Where one process belongs; `closed` is this daemon's closed terminal it is attributed to. */
-type Slot =
-  | { kind: 'member' | 'detached'; termId: number }
-  | { kind: 'foreign' }
-  | { kind: 'escaped'; tag: string; closed: number | null };
+type Slot = { kind: 'member' | 'detached'; termId: number } | { kind: 'foreign' } | { kind: 'escaped'; tag: string; closed: number | null };
 
 interface PlaceContext {
   self: number;

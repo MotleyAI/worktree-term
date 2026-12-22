@@ -226,8 +226,7 @@ export const worktreeRisks = async (repo: string, worktree: Worktree, fetchMs = 
   const [base, fallback] = await Promise.all([baseOf(repo, current), defaultBranch(repo)]);
   const branches = [...new Set([base, fallback].filter((b) => b !== null))];
   const before = await compare(repo, branches, current.head);
-  if ((before.ahead ?? 0) === 0 || !(await hasOrigin(repo)))
-    return { ...before, fetchFailed: [], changes: await changesIn(worktree.path) };
+  if ((before.ahead ?? 0) === 0 || !(await hasOrigin(repo))) return { ...before, fetchFailed: [], changes: await changesIn(worktree.path) };
   const trackedBase = base !== null && base !== fallback && before.bases.includes(`origin/${base}`) ? [base] : [];
   const fetched = [...trackedBase, ...(fallback === null ? [] : [fallback])];
   const reasons = await Promise.all(fetched.map((branch) => fetchBranch(repo, branch, fetchMs)));

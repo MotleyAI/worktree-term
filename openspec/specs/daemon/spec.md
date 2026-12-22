@@ -388,7 +388,7 @@ Checked state and layouts SHALL be stored in `state.json` and survive daemon res
 - **THEN** it is renamed to a `state.json.corrupt-` file and the daemon starts with no checked worktrees
 
 ### Requirement: Shutdown
-`shutdown`, `SIGTERM` or `SIGINT` SHALL close every terminal as `closeTerm` does, kill every process a pull request refresh started and wait for it to end, complete pending state writes, remove the socket and exit 0.
+`shutdown`, `SIGTERM` or `SIGINT` SHALL close every terminal as `closeTerm` does, kill every process a pull request refresh started and wait for it to end, wait for every worktree removal in progress to end, its container cleanup included, complete pending state writes, remove the socket and exit 0.
 
 #### Scenario: Shutdown ends terminals
 - **WHEN** a client sends `shutdown` while terminals run
@@ -398,6 +398,10 @@ Checked state and layouts SHALL be stored in `state.json` and survive daemon res
 - **WHEN** a client sends `shutdown` while a `gh` process that never returns runs
 - **THEN** that process ends and the daemon exits 0 without waiting for its timeout
 
+#### Scenario: Shutdown waits for a removal in progress
+- **WHEN** a client sends `shutdown` while a worktree removal is still running its container cleanup
+- **THEN** the daemon exits only after that cleanup has ended
+
 ### Requirement: Worktree removal
 `removeWorktree{req, worktree, force}` SHALL fail with `unknown-worktree` unless the worktree is in the current list of a repo this connection watches, and with `busy` for the main worktree or a locked one. Without `force`, the daemon SHALL determine what removal would put at risk.
 The default branch SHALL be the first of: the branch `origin/HEAD` names, `main`, `master`, for which a local branch or an `origin` remote-tracking ref of that name exists.
@@ -405,6 +409,7 @@ For a worktree on a branch `<b>`, the base candidates SHALL be, in order: its up
 `bases` SHALL be, in this order and each only when it exists, the base's local branch, `origin/<base>`, the default branch's local branch and its `origin` remote-tracking ref, remote-tracking refs shown without `refs/remotes/` (e.g. `origin/main`), no ref listed twice. `ahead` SHALL be null when `bases` is empty, else 0 for a worktree without a head, else the number of commits reachable from the worktree's head and from none of `bases`.
 Only when that number is not 0 and the repo has a remote named `origin` SHALL the daemon fetch from `origin`, concurrently, without prompting for credentials and each within 20 seconds: the default branch into its remote-tracking ref, when there is a default branch, and the base into `origin/<base>`, when there is a base and `origin/<base>` existed before the fetch. Each fetch SHALL update its remote-tracking ref whatever `origin`'s configured refspec. After the fetches, `bases` and `ahead` SHALL be determined again from the worktree's current head. `fetchFailed` SHALL list, the base's first, `{ref, reason}` for each fetch that failed or after which its remote-tracking ref does not exist, `ref` being that ref's name as in `bases` and `reason` git's first non-empty line of error output with control characters replaced by spaces, `timed out after 20 s`, or that the ref is missing after the fetch, at most 1024 characters; `fetchFailed` SHALL be empty in every other case.
 `changes` SHALL be the number of uncommitted changes in its directory, untracked files included and ignored files not (0 when its directory is gone), counted after any fetch; `running` the ids of its terminals that have not exited. When `ahead` is not 0, `changes` is not 0 or `running` is not empty, it SHALL answer `worktreeAtRisk` with those values and change nothing. Otherwise, and always with `force`, it SHALL remove the worktree — `git worktree remove` of that worktree alone, with `--force` when `force` is set, also when its directory is gone — keeping its branch, then close every terminal of the worktree, sending `termClosed` to the repo's watchers, and answer `done`. With `force` it SHALL neither count commits nor fetch. A failed removal SHALL answer `error` naming git's message and close no terminal. A removal SHALL first wait for terminals still starting in the worktree, which then count as running; while a removal of a worktree is in progress, `createTerm` and `removeWorktree` for it SHALL fail with `busy`.
+After a successful removal, and after answering `done`, the daemon SHALL wait until every terminal it closed for that removal has been reaped, then remove the containers that bind-mount the worktree, as platform's container removal by mount does, for the worktree's path and, when it could be resolved before the removal, its real path. A failed or timed-out git removal, or a `worktreeAtRisk` answer, SHALL remove no container. The removal SHALL count as in progress until that container removal has ended. The container removal SHALL be best effort: a missing `docker` program, an unreachable Docker daemon, or a failed or timed-out command SHALL be logged by the daemon as one line naming the worktree and the reason, and SHALL change neither the answer nor anything else the removal did.
 
 #### Scenario: Nothing at risk
 - **WHEN** a worktree whose branch is in the local `main`, with no changes and only an exited terminal, is removed without `force`
@@ -545,6 +550,30 @@ Only when that number is not 0 and the repo has a remote named `origin` SHALL th
 #### Scenario: Main and locked worktrees refused
 - **WHEN** the main worktree or a locked worktree is removed, even with `force`
 - **THEN** the requester receives `error` with code `busy` and nothing changes
+
+#### Scenario: Containers mounting the worktree removed
+- **WHEN** a worktree is removed, with or without `force` and with or without terminals, while running containers bind-mount its path, a directory inside it, another worktree's path and the main worktree's path
+- **THEN** the requester receives `done`, and afterwards the containers mounting its path and the directory inside it are removed and the other two keep running
+
+#### Scenario: Container removal after the terminals are reaped
+- **WHEN** a worktree with a running terminal whose process ignores `SIGHUP` is removed with `force`
+- **THEN** no container is removed before that terminal's process has been reaped
+
+#### Scenario: Worktree busy until its containers are removed
+- **WHEN** `createTerm` or `removeWorktree` for a worktree arrives after its removal answered `done` but before its container removal has ended
+- **THEN** it fails with `busy`
+
+#### Scenario: No container removal when the worktree stays
+- **WHEN** a removal answers `worktreeAtRisk`, or git fails to remove the worktree
+- **THEN** no container is removed
+
+#### Scenario: Container removal fails
+- **WHEN** a worktree is removed while the `docker` program is missing, or exits with an error
+- **THEN** the requester receives `done`, the worktree is gone, its terminals are closed, and the daemon logs one line naming the worktree and the reason
+
+#### Scenario: Worktree directory already gone
+- **WHEN** a worktree whose directory was deleted outside wtd is removed while a running container bind-mounts its path
+- **THEN** the requester receives `done` and that container is removed
 
 ### Requirement: Memory log
 While it runs, the daemon SHALL sample memory into `memory.log` as a rotating line log, at the memory sampling cadence, stopping before its shutdown completes. Each sample line SHALL be a JSON object with:

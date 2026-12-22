@@ -75,9 +75,11 @@ const docker = (args: readonly string[], deadlineMs: number): Promise<{ code: nu
     child.stderr.on('data', (chunk: string) => {
       stderr = (stderr + chunk).slice(-MAX_STDERR);
     });
-    let timedOut = false;
+    // Settles at the deadline: a child of the program may hold the pipes open past the kill.
     const deadline = setTimeout(() => {
-      timedOut = true;
+      reject(new DockerError('timed-out', 'timed out'));
+      child.stdout.destroy();
+      child.stderr.destroy();
       child.kill('SIGKILL');
     }, deadlineMs);
     child.once('error', (error) => {
@@ -87,8 +89,7 @@ const docker = (args: readonly string[], deadlineMs: number): Promise<{ code: nu
     });
     child.once('close', (code) => {
       clearTimeout(deadline);
-      if (timedOut) reject(new DockerError('timed-out', 'timed out'));
-      else resolve({ code, stdout, stderr });
+      resolve({ code, stdout, stderr });
     });
   });
 

@@ -12,10 +12,15 @@ vi.setConfig({ testTimeout: 120_000, hookTimeout: 300_000 });
 const IMAGE = process.env['WTD_TEST_DOCKER_IMAGE'] ?? 'busybox:1.37';
 const LABEL = `wtd-test=${randomBytes(8).toString('hex')}`;
 
-const docker = (...args: string[]): { status: number | null; stdout: string; stderr: string } => {
-  const result = spawnSync('docker', args, { encoding: 'utf8' });
-  return { status: result.status, stdout: result.stdout.trim(), stderr: result.stderr.trim() };
+type Run = { status: number | null; stdout: string; stderr: string };
+
+/** Runs docker, killed after `timeout` ms; output is empty when docker cannot start. */
+const dockerWithin = (timeout: number, ...args: string[]): Run => {
+  const result = spawnSync('docker', args, { encoding: 'utf8', timeout, killSignal: 'SIGKILL' });
+  return { status: result.status, stdout: (result.stdout ?? '').trim(), stderr: (result.stderr ?? '').trim() };
 };
+
+const docker = (...args: string[]): Run => dockerWithin(30_000, ...args);
 
 const reachable = docker('info', '--format', '{{.ServerVersion}}').status === 0;
 
@@ -37,7 +42,7 @@ describe.skipIf(!reachable)('removeContainersMounting against a real Docker daem
   beforeAll(() => {
     dir = realpathSync(mkdtempSync(join(tmpdir(), 'wtd-docker-')));
     if (docker('image', 'inspect', IMAGE).status !== 0) {
-      const pull = docker('pull', IMAGE);
+      const pull = dockerWithin(240_000, 'pull', IMAGE);
       if (pull.status !== 0) throw new Error(`docker pull ${IMAGE} failed: ${pull.stderr}`);
     }
   });

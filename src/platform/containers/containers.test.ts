@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -181,6 +181,20 @@ describe('removeContainersMounting', () => {
       await waitUntil(() => docker.live().length === 0, 'the hung docker to be killed');
     },
   );
+
+  it('fails timed out at the time limit even while a child of docker holds its output open', async () => {
+    const helperPid = join(dir, 'helper.pid');
+    const wrapper = join(dir, 'wrapper');
+    writeFileSync(wrapper, `#!/bin/sh\nsleep 30 &\necho $! > '${helperPid}'\nwait\n`, { mode: 0o755 });
+    vi.stubEnv('WTD_DOCKER', wrapper);
+    const started = Date.now();
+    try {
+      expect(await removeContainersMounting(['/w/a'], 300)).toEqual({ ok: false, failure: 'timed-out', reason: 'timed out' });
+      expect(Date.now() - started).toBeLessThan(3000);
+    } finally {
+      process.kill(Number(readFileSync(helperPid, 'utf8')), 'SIGKILL');
+    }
+  });
 
   it.each([
     ['unset', undefined],

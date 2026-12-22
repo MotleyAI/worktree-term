@@ -173,7 +173,7 @@ The sidebar SHALL list the worktrees of every repo in the selected tab's group �
 - **THEN** `setChecked` goes to `box` and only that row changes
 
 ### Requirement: Worktree filters
-The sidebar header SHALL offer, for the selected repo, two independent switches after the name search: "Starred", with the hover text "Show starred worktrees only", showing only checked worktrees; and directly after it "Open", with the hover text "Show only worktrees with open terminals", showing only worktrees that have at least one terminal in any state, an exited terminal that is still shown included. "Open" SHALL go by the presence of terminals, the condition under which a worktree row shows an attention mark or a hollow ring, not by the mark shown; a gone worktree SHALL count as having terminals. The sidebar SHALL list the worktrees shown by every switch that is on, narrowed by the name search, and the selected worktree. Each repo SHALL keep its own setting for each switch, stored per browser across reloads; a repo without one SHALL have that switch off, and a "Starred" setting stored before "Open" existed SHALL keep applying. The list SHALL follow checked changes and terminals being created and closed, from any page, without user action. Selecting another repo SHALL show that repo's settings without animating the switches; only the user's toggling SHALL animate a switch. "Open"'s on colour SHALL differ from the star's colour and from every attention mark's colour. At the minimum sidebar width both switches SHALL lie wholly inside the sidebar and be usable; the header MAY wrap onto more rows.
+The sidebar header SHALL hold no title: its first control SHALL be the name search. The sidebar header SHALL offer, for the selected repo, two independent switches after the name search: "Starred", with the hover text "Show starred worktrees only", showing only checked worktrees; and directly after it "Open", with the hover text "Show only worktrees with open terminals", showing only worktrees that have at least one terminal in any state, an exited terminal that is still shown included. "Open" SHALL go by the presence of terminals, the condition under which a worktree row shows an attention mark or a hollow ring, not by the mark shown; a gone worktree SHALL count as having terminals. The sidebar SHALL list the worktrees shown by every switch that is on, narrowed by the change filters and the name search, and the selected worktree. Each repo SHALL keep its own setting for each switch, stored per browser across reloads; a repo without one SHALL have that switch off, and a "Starred" setting stored before "Open" existed SHALL keep applying. The list SHALL follow checked changes and terminals being created and closed, from any page, without user action. Selecting another repo SHALL show that repo's settings without animating the switches; only the user's toggling SHALL animate a switch. "Open"'s on colour SHALL differ from the star's colour and from every attention mark's colour. At the minimum sidebar width the name search, both switches and every change filter toggle shown SHALL lie wholly inside the sidebar and be usable; the header MAY wrap onto more rows.
 
 #### Scenario: Filter persists
 - **WHEN** "Starred" is turned on and the page is reloaded
@@ -224,11 +224,15 @@ The sidebar header SHALL offer, for the selected repo, two independent switches 
 - **THEN** its colour differs from the star's and from the needs-input, failed-exit, done and new-output marks'
 
 #### Scenario: Narrow sidebar
-- **WHEN** the sidebar is 160 px wide
-- **THEN** both switches lie wholly inside the sidebar and each toggles when clicked
+- **WHEN** the sidebar is 160 px wide in a tab whose repo uses OpenSpec
+- **THEN** the name search, both switches and the five change filter toggles lie wholly inside the sidebar, text can be typed in the name search, and each switch and each toggle toggles when clicked
+
+#### Scenario: No title
+- **WHEN** a repo tab is shown
+- **THEN** the sidebar header shows no "Worktrees" title and its first control is the name search
 
 ### Requirement: Selection
-The selected repo tab and each tab's selected worktree, identified by its host and path, SHALL be stored per browser and restored on reload. A tab without a stored selection, or whose stored worktree is no longer among the worktrees and gone worktrees of its group, SHALL select the first worktree its filter switches show, else its first worktree, when it is first shown in the page, whenever the user toggles one of its filter switches, and whenever the worktree so selected is no longer among its group's worktrees and gone worktrees; it SHALL keep that worktree selected otherwise, whatever terminal or checked changes occur. When groups merge or split, the selected tab SHALL become the tab whose group now holds the selected worktree, which SHALL stay selected.
+The selected repo tab and each tab's selected worktree, identified by its host and path, SHALL be stored per browser and restored on reload. A tab without a stored selection, or whose stored worktree is no longer among the worktrees and gone worktrees of its group, SHALL select the first worktree its "Starred" and "Open" switches show, else its first worktree, when it is first shown in the page, whenever the user toggles one of those two switches, and whenever the worktree so selected is no longer among its group's worktrees and gone worktrees; it SHALL keep that worktree selected otherwise, whatever terminal or checked changes occur. The change filters, like the name search, SHALL play no part in which worktree is so selected, and toggling one SHALL NOT change the selected worktree. When groups merge or split, the selected tab SHALL become the tab whose group now holds the selected worktree, which SHALL stay selected.
 
 #### Scenario: Selection restored
 - **WHEN** a worktree of the second repo is selected and the page is reloaded
@@ -253,6 +257,14 @@ The selected repo tab and each tab's selected worktree, identified by its host a
 #### Scenario: Merge keeps the selection
 - **WHEN** a worktree of the tab `box:app` is selected and that tab's repo joins the tab `app`
 - **THEN** the tab `app` is selected with that worktree
+
+#### Scenario: Change filter leaves the default
+- **WHEN** a repo without a stored selection shows its first worktree, which has no change, and the user turns the "Archived" change filter on while another worktree's change is archived
+- **THEN** the first worktree stays selected and listed, with the archived one
+
+#### Scenario: Default at first show ignores the change filters
+- **WHEN** a repo without a stored selection has the "Archived" change filter stored as on, its first worktree has no change, and the page is loaded
+- **THEN** the first worktree is selected
 
 ### Requirement: Terminal tabs
 The terminal area SHALL show the selected worktree's layout tabs, each labelled by its name, or without a name by its first terminal, with the layout's active tab shown and its tab shown in the accent colour; live terminals of the worktree missing from its layout SHALL be shown as further single-pane tabs. Choosing a tab SHALL show it at once and then store it as active with `setLayout`. The tab bar SHALL offer controls to create a new tab, split the focused pane right and split it down, each naming its keyboard shortcut on hover and each starting a new terminal through the preset picker; the new-tab control SHALL sit directly after the last tab, or at the left end of the tab bar when there are no tabs, and the split controls at the tab bar's right end; when the tabs overflow the tab bar they SHALL scroll horizontally while all three controls stay fully visible and usable, without making the tab bar taller; the split controls SHALL be disabled when the focused pane's tab cannot be split further, the new-tab control when the layout holds 64 tabs, and all of them while the host is not `connected`, the worktree is prunable or gone, or no presets have been received. Double-clicking a tab, outside its close button, SHALL replace its label with a text field holding the label's text without its exit note and marks, selected and focused; keys typed in the field SHALL reach only the field. Enter or the field losing focus SHALL close the field and, unless the trimmed text equals the text it started with, store it, at most 64 characters, as the tab's name with exactly one `setLayout`, an empty text removing the name; Escape SHALL close the field and store nothing. Each edit SHALL end exactly once, however Enter, Escape and the loss of focus follow one another. Renaming a tab missing from the layout SHALL add it to the layout as choosing it does; such a tab SHALL NOT be renamable while the layout holds 64 tabs. A new tab SHALL send `createTerm` with the chosen preset's name and command and the size of the terminal area, then add the terminal as a new active tab with `setLayout`. A terminal SHALL never be created again because a request failed or the session closed. The tab of a terminal whose process failed, and its pane header in a split, SHALL show that it exited and keep its screen readable until closed; a terminal whose process exited cleanly SHALL leave the tabs of every page, as any closed terminal does. A worktree without terminals SHALL show the presets as choices in the terminal area; no terminal SHALL be created without the user choosing one. Each time a worktree's choices are shown, their first preset SHALL be highlighted. When the choices are shown they SHALL take the keyboard focus, on their highlighted preset, unless the keyboard focus is in a text field of the page other than a terminal or in an open menu; when a picker or dialog over them closes and leaves the keyboard focus on the page body, they SHALL take it again. Showing the choices SHALL NOT otherwise move the keyboard focus.
@@ -638,7 +650,7 @@ Each pane SHALL have a close control that closes its terminal, and Ctrl+Shift+W 
 
 ### Requirement: Keyboard shortcuts
 The page SHALL handle these shortcuts whether the keyboard focus is in a terminal or elsewhere on the page, except while a picker or dialog is open or text is being composed with an input method; a handled shortcut SHALL act once per key press, SHALL NOT reach the terminal's program, and SHALL suppress the browser's own action:
-- Alt+Up / Alt+Down: select the previous / next worktree as the sidebar lists them under the current filter switches and name search, doing nothing at either end.
+- Alt+Up / Alt+Down: select the previous / next worktree as the sidebar lists them under the current filter switches, change filters and name search, doing nothing at either end.
 - Alt+Left / Alt+Right: select the previous / next repo tab in the order the tabs are shown, doing nothing at either end.
 - Ctrl+Shift+Left / Ctrl+Shift+Right: choose the previous / next terminal tab, doing nothing at either end.
 - Alt+Shift+Left/Right/Up/Down: focus the pane in that direction — among panes lying wholly beyond the focused pane's edge on that side, the one overlapping it most along the other axis, then the nearest, then the first in the tab's order; nothing when there is none.
@@ -655,6 +667,10 @@ Holding a navigation shortcut (worktree, repo tab, terminal tab or pane) SHALL r
 #### Scenario: Worktree navigation respects "Open"
 - **WHEN** "Open" is on and the user presses Alt+Down
 - **THEN** the next worktree with a terminal is selected, skipping worktrees without terminals
+
+#### Scenario: Worktree navigation respects the change filters
+- **WHEN** the "In progress" change filter is on and the user presses Alt+Down, then Alt+Up
+- **THEN** the next worktree whose change is in progress is selected, skipping the others, and then the previous one
 
 #### Scenario: Navigation stops at the end
 - **WHEN** the last listed worktree is selected and the user presses Alt+Down
@@ -935,7 +951,7 @@ Only a page that has the focus SHALL send `resize`. A page that gains the focus 
 - **THEN** the PTY takes the first page's current size
 
 ### Requirement: Worktree name search
-The sidebar header SHALL hold, between its title and the filter switches, a text box for the selected repo: while it holds text, the sidebar SHALL list only the worktrees whose label contains that text, trimmed and ignoring case, that the filter switches also list, and the selected worktree. While it holds text, a control beside it SHALL empty it. Each repo SHALL keep its own text, stored per browser across reloads; a repo without one SHALL list every worktree the filter switches list. The text SHALL play no part in which worktree is selected without a stored selection. When the browser refuses to store a setting of the page, the change SHALL still apply and the page SHALL show that saving failed.
+The sidebar header SHALL hold, before the filter switches, a text box for the selected repo: while it holds text, the sidebar SHALL list only the worktrees whose label contains that text, trimmed and ignoring case, that the filter switches and the change filters also list, and the selected worktree. While it holds text, a control beside it SHALL empty it. Each repo SHALL keep its own text, stored per browser across reloads; a repo without one SHALL list every worktree the filter switches and the change filters list. The text SHALL play no part in which worktree is selected without a stored selection. When the browser refuses to store a setting of the page, the change SHALL still apply and the page SHALL show that saving failed.
 
 #### Scenario: Search narrows the list
 - **WHEN** a repo has worktrees on `feature/login`, `fix/Logout` and `docs`, `feature/login` is selected and the user types `LOG`
@@ -1344,3 +1360,87 @@ A worktree row whose worktree has an entry in the latest `changeStatus` received
 #### Scenario: Remote host rows
 - **WHEN** a repo on a remote host has a worktree with an active change
 - **THEN** its row shows the change icon as a local row would
+
+### Requirement: Change filters
+While at least one repo of the selected tab's group has `openspec` true in the latest `changeStatus` received for it since its latest `repoState`, the sidebar header SHALL show, directly after "Open", five change filter toggles in this order, each a button showing only a glyph and no text, whose hover text is also its accessible name and whose on or off setting is exposed as its pressed state:
+- "In progress": the task-list glyph, matching rows whose change `state` is `active`, with the hover text "Show only worktrees whose change is in progress".
+- "Archived locally": the archive glyph, matching `uncommitted` and `unpushed`, with the hover text "Show only worktrees whose change is archived but not committed or not pushed".
+- "Archived": the archive glyph, matching `archived`, with the hover text "Show only worktrees whose change is archived".
+- "Conflict": the alert glyph, matching `conflict`, with the hover text "Show only worktrees whose change is both active and archived".
+- "No icon": the circle-slash glyph, matching rows that show no change icon, with the hover text "Show only worktrees without a change icon".
+
+A toggle that is off SHALL show its glyph in the muted text colour. A toggle that is on SHALL show its glyph in the colour of the change icon it matches — blue, amber, purple, red — and "No icon" in the text colour, on a background that differs from an off toggle's.
+
+A row's kind SHALL follow what the row shows: the kind of its change icon, or "No icon" when it shows none, as a row without an entry, a detached row, a gone row and every row of a repo without OpenSpec do. While no toggle is on, the change filters SHALL list every worktree; while one or more are on, they SHALL list only the rows whose kind matches a toggle that is on. The sidebar SHALL list the rows that the filter switches, the change filters and the name search all list, and the selected worktree.
+
+While no repo of the selected tab's group has `openspec` true, the header SHALL show no change filter toggle and the change filters SHALL list every worktree, whatever their stored settings, which SHALL be kept and SHALL apply again once the toggles are shown.
+
+Each repo tab SHALL keep its own setting for each toggle, stored per browser across reloads; a tab without one SHALL have that toggle off. Selecting another tab SHALL show that tab's settings without a transition. When the browser refuses to store a setting, the change SHALL still apply and the page SHALL show that saving failed. The toggles SHALL appear and disappear, and the list SHALL follow change states, as `changeStatus` messages arrive, without user action.
+
+#### Scenario: Shown in a repo with OpenSpec
+- **WHEN** the selected tab's repo has an `openspec/` directory and no worktree with a change
+- **THEN** the header shows the five toggles after "Open", in the order in progress, archived locally, archived, conflict, no icon, all off
+
+#### Scenario: Hidden in a repo without OpenSpec
+- **WHEN** the selected tab's repo has no `openspec/` directory
+- **THEN** the header shows the name search, "Starred" and "Open" and no change filter toggle
+
+#### Scenario: Glyph only, with hover text
+- **WHEN** the toggles are shown
+- **THEN** none shows text, and their hover texts and accessible names are "Show only worktrees whose change is in progress", "Show only worktrees whose change is archived but not committed or not pushed", "Show only worktrees whose change is archived", "Show only worktrees whose change is both active and archived" and "Show only worktrees without a change icon"
+
+#### Scenario: On and off colours
+- **WHEN** each toggle is turned on
+- **THEN** its glyph changes from the muted colour to blue, amber, purple, red and the text colour respectively, its background differs from an off toggle's, and it is exposed as pressed
+
+#### Scenario: Each toggle lists its kind
+- **WHEN** a repo's worktrees have change states `active`, `uncommitted`, `unpushed`, `archived`, `conflict` and none, one more is detached, a gone worktree has a terminal, the worktree without a change is selected, and each toggle is turned on alone in turn
+- **THEN** besides the selected worktree the sidebar lists: the `active` one; the `uncommitted` and `unpushed` ones; the `archived` one; the `conflict` one; and, for "No icon", the detached and the gone ones
+
+#### Scenario: Any toggle that is on
+- **WHEN** "In progress" and "Archived" are both on
+- **THEN** the worktrees whose change is `active` or `archived`, and the selected worktree, are listed
+
+#### Scenario: No toggle on
+- **WHEN** every toggle is off
+- **THEN** every worktree the filter switches and the name search list is listed
+
+#### Scenario: Combined with the switches and the search
+- **WHEN** "Archived" and "Starred" are on and the search is `feat`, `feat/a` is archived and checked, `feat/b` is archived and unchecked, `feat/c` is active and checked, `fix/d` is archived and checked, and `main`, without a change, is selected
+- **THEN** only `feat/a` and `main` are listed
+
+#### Scenario: Combined with "Open"
+- **WHEN** "In progress" and "Open" are on, `a` is active with a terminal, `b` is active without terminals, `c` is archived with a terminal, and `d`, which is selected, has neither a change nor a terminal
+- **THEN** only `a` and `d` are listed
+
+#### Scenario: Selected worktree stays listed
+- **WHEN** "Archived" is on and the selected worktree's change is in progress
+- **THEN** it stays listed and selected
+
+#### Scenario: Settings persist per tab
+- **WHEN** "In progress" and "No icon" are turned on in one repo tab, another repo tab that uses OpenSpec is selected and the page is reloaded
+- **THEN** the other tab shows all five toggles off and lists all its worktrees, and the first tab shows "In progress" and "No icon" on and lists only the matching worktrees and the selected one
+
+#### Scenario: Switching tabs shows no transition
+- **WHEN** two repo tabs have different settings for a toggle and the user switches between them
+- **THEN** the toggle shows each tab's setting without a transition
+
+#### Scenario: Stored settings do nothing while hidden
+- **WHEN** a tab whose repo has no `openspec/` directory has "Archived" stored as on
+- **THEN** no toggle is shown and every worktree is listed
+
+#### Scenario: Toggles follow the directory without reload
+- **WHEN** an `openspec/` directory is created in a worktree of a repo that had none, with "Archived" stored as on, and is later removed
+- **THEN** the five toggles appear with "Archived" on and only archived worktrees and the selected one are listed, and after the removal the toggles disappear and every worktree is listed, without a reload
+
+#### Scenario: List follows the archive without reload
+- **WHEN** "Archived" is on, an unselected worktree's change is in progress, and it is archived, committed and pushed
+- **THEN** that worktree is not listed until its state is `archived`, and is listed from then on, without a reload
+
+#### Scenario: One clone with OpenSpec, one without
+- **WHEN** the selected tab holds this machine's clone, which has an `openspec/` directory and a worktree whose change is in progress, and `box`'s clone, which has none and has a worktree on a branch, a detached worktree and a gone worktree with a terminal
+- **THEN** the toggles are shown; with "No icon" on, `box`'s three rows are listed and this machine's in-progress one is not; with "In progress" on instead, this machine's in-progress row is listed and `box`'s rows are not, except the selected one
+
+#### Scenario: Refused storage write
+- **WHEN** the browser refuses to store the setting and the user turns a toggle on
+- **THEN** the list is narrowed by it and the page shows that saving its settings failed

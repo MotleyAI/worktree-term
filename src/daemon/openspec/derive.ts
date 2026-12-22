@@ -18,7 +18,7 @@ export interface WatchTarget {
 
 /** A failure carries `targets` when they were found before it. */
 export type Derived =
-  | { ok: true; change: ChangeStatus | null; targets: readonly WatchTarget[] }
+  | { ok: true; change: ChangeStatus | null; openspec: boolean; targets: readonly WatchTarget[] }
   | { ok: false; error: string; targets?: readonly WatchTarget[] };
 
 export type Derive = (worktree: Worktree, signal: AbortSignal) => Promise<Derived>;
@@ -124,36 +124,44 @@ const archivedState = async (git: ReturnType<typeof gitIn>, branch: string, id: 
   return names.has(archivedPath) && !names.has(active) ? 'archived' : 'unpushed';
 };
 
-/** Derives a worktree's change entry and what to watch for it, from its files and local git data only. */
+/** Change `id`'s entry in worktree `wt`, which has an `openspec/` directory, on `branch`. */
+const deriveChange = async (git: ReturnType<typeof gitIn>, wt: string, branch: string, id: string, folders: Folders): Promise<Derived> => {
+  const targets = await targetsOf(wt, id, folders);
+  const entry = (state: ChangeStatus['state'], tasks: ChangeStatus['tasks'] = null): Derived => ({
+    ok: true,
+    change: { worktree: wt, id, state, tasks },
+    openspec: true,
+    targets,
+  });
+  if (folders.active && folders.archived !== null) return entry('conflict');
+  if (folders.active) {
+    try {
+      return entry('active', await countTasks(join(wt, 'openspec', 'changes', id, 'tasks.md')));
+    } catch (error) {
+      return { ok: false, error: `cannot read tasks.md: ${error instanceof Error ? error.message : inspect(error)}`, targets };
+    }
+  }
+  if (folders.archived === null) return { ok: true, change: null, openspec: true, targets };
+  try {
+    return entry(await archivedState(git, branch, id, folders.archived));
+  } catch (error) {
+    if (error instanceof GitFailure) return { ok: false, error: error.message, targets };
+    throw error;
+  }
+};
+
+/** Derives a worktree's change entry, whether it has `openspec/`, and what to watch for both, from its files and local git data only. */
 export const createDerive =
   (run: Runner): Derive =>
   async (worktree, signal) => {
     const { path: wt, branch } = worktree;
-    const id = worktree.bare || worktree.detached ? null : changeIdOf(branch);
-    if (id === null || branch === null) return { ok: true, change: null, targets: [] };
+    if (worktree.bare) return { ok: true, change: null, openspec: false, targets: [] };
+    const root: WatchTarget = { path: wt, recursive: false };
+    const id = worktree.detached ? null : changeIdOf(branch);
+    if (id === null || branch === null) return { ok: true, change: null, openspec: await isDirectory(join(wt, 'openspec')), targets: [root] };
     const folders = await findFolders(wt, id);
-    if (folders === null) return { ok: true, change: null, targets: [{ path: wt, recursive: false }] };
-    const targets = await targetsOf(wt, id, folders);
-    const entry = (state: ChangeStatus['state'], tasks: ChangeStatus['tasks'] = null): Derived => ({
-      ok: true,
-      change: { worktree: wt, id, state, tasks },
-      targets,
-    });
-    if (folders.active && folders.archived !== null) return entry('conflict');
-    if (folders.active) {
-      try {
-        return entry('active', await countTasks(join(wt, 'openspec', 'changes', id, 'tasks.md')));
-      } catch (error) {
-        return { ok: false, error: `cannot read tasks.md: ${error instanceof Error ? error.message : inspect(error)}`, targets };
-      }
-    }
-    if (folders.archived === null) return { ok: true, change: null, targets };
-    try {
-      return entry(await archivedState(gitIn(run, wt, signal), branch, id, folders.archived));
-    } catch (error) {
-      if (error instanceof GitFailure) return { ok: false, error: error.message, targets };
-      throw error;
-    }
+    if (folders === null) return { ok: true, change: null, openspec: false, targets: [root] };
+    return deriveChange(gitIn(run, wt, signal), wt, branch, id, folders);
   };
 
 /** What to watch of `repo` for every worktree: its common dir, local and remote-tracking refs, packed and reftable refs. */

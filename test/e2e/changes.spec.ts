@@ -1,12 +1,39 @@
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
-import { git, waitUntil } from '../support/daemon-host.js';
+import { addWorktree, git, makeRepo, waitUntil } from '../support/daemon-host.js';
 import { installRemote } from '../support/fake-ssh.js';
 import { GitShim } from '../support/git-shim.js';
 import { byTestId, TID, worktreeAt, worktreeEntry } from './contract.js';
-import { createShells, expect, nodeRemote, openUi, REMOTE, selectWorktree, test, watcher, writeHubConfig } from './fixture.js';
-import { activeDir, archive, changeIcon, changeWorktree, colourOf, COLOURS, commitOpenspec, idOf, openspecRepo, push } from './openspec.js';
+import {
+  createShells,
+  expect,
+  listedWorktrees,
+  LOCAL,
+  nodeRemote,
+  openUi,
+  REMOTE,
+  selectWorktree,
+  test,
+  watcher,
+  writeHubConfig,
+} from './fixture.js';
+import {
+  activeDir,
+  archive,
+  archivedDir,
+  changeFilter,
+  changeFilters,
+  changeIcon,
+  changeWorktree,
+  colourOf,
+  COLOURS,
+  commitOpenspec,
+  idOf,
+  openspecRepo,
+  push,
+  removeOpenspecDir,
+} from './openspec.js';
 import { selectGroup } from './origins.js';
 
 const GITHUB = 'https://github.com/acme/app.git';
@@ -194,6 +221,78 @@ test.describe('OpenSpec change icons', () => {
     } finally {
       shim.cleanup();
     }
+  });
+
+  test('the change filters appear and go with the openspec/ directory, a stored setting applying again, without a reload', async ({
+    hub,
+    page,
+  }) => {
+    const repo = makeRepo(join(hub.dir, 'repos', 'app'));
+    const bare = join(hub.dir, 'repos', 'app.origin.git');
+    git(hub.dir, 'init', '-q', '--bare', '-b', 'main', bare);
+    git(repo, 'remote', 'add', 'origin', bare);
+    git(repo, 'push', '-q', 'origin', 'main');
+    git(repo, 'remote', 'set-head', 'origin', 'main');
+    const plain = addWorktree(repo, `${repo}.worktrees/plain`, 'plain');
+    const branch = 'egor/dev-1-foo';
+    const wt = addWorktree(repo, `${repo}.worktrees/foo`, branch);
+    mkdirSync(archivedDir(wt, idOf(branch)), { recursive: true });
+    writeFileSync(join(archivedDir(wt, idOf(branch)), 'proposal.md'), '## Why\n');
+    commitOpenspec(wt, 'archived');
+    push(wt, branch);
+    removeOpenspecDir(wt);
+    hub.writeRepos([repo]);
+    await openUi(hub, page);
+    await selectWorktree(page, repo);
+    await expect(page.locator(worktreeEntry(plain))).toBeVisible();
+    await expect(changeFilters(page)).toHaveCount(0);
+
+    git(wt, 'checkout', '-q', '--', 'openspec');
+    await expect(changeFilters(page)).toHaveCount(5);
+    await expect(changeIcon(page, wt)).toHaveAttribute('data-state', 'archived');
+    await changeFilter(page, 'archived').click();
+    await expect.poll(async () => (await listedWorktrees(page)).sort()).toEqual([repo, wt].sort());
+
+    removeOpenspecDir(wt);
+    await expect(changeFilters(page)).toHaveCount(0);
+    await expect.poll(async () => (await listedWorktrees(page)).sort()).toEqual([repo, plain, wt].sort());
+
+    git(wt, 'checkout', '-q', '--', 'openspec');
+    await expect(changeFilter(page, 'archived')).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(async () => (await listedWorktrees(page)).sort()).toEqual([repo, wt].sort());
+  });
+
+  test('under "Archived", a worktree whose change is archived, committed and pushed joins the list only once archived, without a reload', async ({
+    hub,
+    page,
+    wire,
+  }) => {
+    const repo = openspecRepo(join(hub.dir, 'repos'), 'app');
+    const branch = 'egor/dev-1-foo';
+    const wt = changeWorktree(repo, branch);
+    push(wt, branch);
+    hub.writeRepos([repo]);
+    await openUi(hub, page);
+    await selectWorktree(page, repo);
+    await expect(changeIcon(page, wt)).toHaveAttribute('data-state', 'active');
+    await changeFilter(page, 'archived').click();
+    await expect.poll(() => listedWorktrees(page)).toEqual([repo]);
+
+    const reached = (state: string, from: number): boolean =>
+      wire
+        .receivedFromHost(LOCAL, from)
+        .some((m) => m.t === 'changeStatus' && m.changes.some((c) => c.worktree === wt && c.state === state));
+    let from = wire.markReceived();
+    archive(wt, idOf(branch));
+    await expect.poll(() => reached('uncommitted', from)).toBe(true);
+    await expect(page.locator(worktreeEntry(wt))).toHaveCount(0);
+    from = wire.markReceived();
+    commitOpenspec(wt, 'archive');
+    await expect.poll(() => reached('unpushed', from)).toBe(true);
+    await expect(page.locator(worktreeEntry(wt))).toHaveCount(0);
+    git(wt, 'push', '-q', 'origin', branch);
+    await expect(changeIcon(page, wt)).toHaveAttribute('data-state', 'archived');
+    await expect.poll(async () => (await listedWorktrees(page)).sort()).toEqual([repo, wt].sort());
   });
 
   test('show on a remote host row as on a local one', async ({ hub, page, ssh }) => {

@@ -111,9 +111,10 @@ export interface ChangeWatch {
 
 /** OpenSpec change statuses per repo, recomputed while watched. */
 export interface ChangeStatuses {
-  watch: (repo: string, worktrees: readonly Worktree[], changed: (changes: ChangeStatus[]) => void) => ChangeWatch;
-  /** The last statuses sent, or null before them. */
-  cached: (repo: string) => ChangeStatus[] | null;
+  /** `changed` also gets whether a non-bare worktree of the repo has an `openspec/` directory. */
+  watch: (repo: string, worktrees: readonly Worktree[], changed: (changes: ChangeStatus[], openspec: boolean) => void) => ChangeWatch;
+  /** The last statuses and flag sent, or null before them. */
+  cached: (repo: string) => { changes: ChangeStatus[]; openspec: boolean } | null;
   close: () => Promise<void>;
 }
 
@@ -387,7 +388,7 @@ export class Daemon {
     const prs = this.options.services.prs.cached(repo);
     if (prs !== null) peer.send({ t: 'prStatus', repo, prs });
     const changes = this.options.services.changes.cached(repo);
-    if (changes !== null) peer.send({ t: 'changeStatus', repo, changes });
+    if (changes !== null) peer.send({ t: 'changeStatus', repo, changes: changes.changes, openspec: changes.openspec });
   }
 
   /** The repo's shared watch, started once however many connections ask at the same time. */
@@ -421,8 +422,8 @@ export class Daemon {
     const prs = this.options.services.prs.watch(repo, watch.worktrees, (statuses) => {
       this.broadcast(repo, { t: 'prStatus', repo, prs: statuses });
     });
-    const changes = this.options.services.changes.watch(repo, watch.worktrees, (statuses) => {
-      this.broadcast(repo, { t: 'changeStatus', repo, changes: statuses });
+    const changes = this.options.services.changes.watch(repo, watch.worktrees, (statuses, openspec) => {
+      this.broadcast(repo, { t: 'changeStatus', repo, changes: statuses, openspec });
     });
     const entry: RepoEntry = { watch, prs, changes, watchers: new Set() };
     this.repos.set(repo, entry);

@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import type { ChangeStatus, Worktree } from '../../protocol/index.js';
-import { CHANGE_GLYPHS, changeHover, changeIcon, rowChange } from './changes.js';
+import {
+  CHANGE_FILTERS,
+  CHANGE_GLYPHS,
+  CHANGE_KINDS,
+  CIRCLE_SLASH,
+  changeHover,
+  changeIcon,
+  changeKind,
+  rowChange,
+  rowKind,
+  usesOpenSpec,
+  type ChangeKind,
+} from './changes.js';
 
 const PATH = '/r.wt/x';
 
@@ -82,5 +94,92 @@ describe('rowChange', () => {
   it('finds none for a detached row, whatever the list holds', () => {
     const detached = [{ host: 0, state: { worktrees: [worktree({ branch: null, detached: true })], changes: [change()] } }];
     expect(rowChange(detached, { host: 0, path: PATH })).toBeNull();
+  });
+});
+
+describe('changeKind', () => {
+  it.each([
+    [change(), 'active'],
+    [settled('uncommitted'), 'local'],
+    [settled('unpushed'), 'local'],
+    [settled('archived'), 'archived'],
+    [settled('conflict'), 'conflict'],
+    [null, 'none'],
+  ] as const)('gives %o the kind %s', (status, kind) => {
+    expect(changeKind(status)).toBe(kind);
+  });
+});
+
+describe('rowKind', () => {
+  const OTHER = '/r.wt/y';
+  const DETACHED = '/r.wt/d';
+  const BOX = '/srv/app.w/fix';
+  const members = [
+    {
+      host: 0,
+      state: {
+        worktrees: [worktree(), worktree({ path: OTHER }), worktree({ path: DETACHED, branch: null, detached: true })],
+        changes: [settled('archived'), change({ worktree: DETACHED })],
+      },
+    },
+    { host: 1, state: { worktrees: [worktree({ path: BOX, branch: 'fix' })], changes: [] } },
+  ];
+
+  it('is the kind of the row’s change icon', () => {
+    expect(rowKind(members, { host: 0, path: PATH })).toBe('archived');
+  });
+
+  it.each([
+    ['a row without an entry', { host: 0, path: OTHER }],
+    ['a detached row', { host: 0, path: DETACHED }],
+    ['a gone row', { host: 0, path: '/r.wt/gone' }],
+    ['a row of a clone without OpenSpec', { host: 1, path: BOX }],
+    ['a row of a host the tab does not hold', { host: 2, path: PATH }],
+  ])('is none for %s', (_name, row) => {
+    expect(rowKind(members, row)).toBe('none');
+  });
+});
+
+describe('usesOpenSpec', () => {
+  const member = (openspec: boolean) => ({ host: 0, state: { openspec } });
+
+  it('holds while any member has openspec true', () => {
+    expect(usesOpenSpec([member(false), member(true)])).toBe(true);
+    expect(usesOpenSpec([member(true)])).toBe(true);
+  });
+
+  it('does not hold while no member has it, or without members', () => {
+    expect(usesOpenSpec([member(false), member(false)])).toBe(false);
+    expect(usesOpenSpec([])).toBe(false);
+  });
+});
+
+describe('CHANGE_FILTERS', () => {
+  it('lists the five kinds in toggle order', () => {
+    expect(CHANGE_KINDS).toEqual(['active', 'local', 'archived', 'conflict', 'none']);
+    expect(Object.keys(CHANGE_FILTERS).sort()).toEqual([...CHANGE_KINDS].sort());
+  });
+
+  it.each<[ChangeKind, string, string, string]>([
+    ['active', 'tasklist', 'blue', 'Show only worktrees whose change is in progress'],
+    ['local', 'archive', 'amber', 'Show only worktrees whose change is archived but not committed or not pushed'],
+    ['archived', 'archive', 'purple', 'Show only worktrees whose change is archived'],
+    ['conflict', 'alert', 'red', 'Show only worktrees whose change is both active and archived'],
+    ['none', 'circleSlash', 'text', 'Show only worktrees without a change icon'],
+  ])('shows %s with the %s glyph, %s when on, and its hover text', (kind, glyph, tone, hover) => {
+    expect(CHANGE_FILTERS[kind]).toEqual({ glyph, tone, hover });
+  });
+
+  it('matches each icon’s glyph and colour to the icon of the states it lists', () => {
+    for (const state of ['active', 'uncommitted', 'unpushed', 'archived', 'conflict'] as const) {
+      const status = state === 'active' ? change() : settled(state);
+      const { glyph, tone } = CHANGE_FILTERS[changeKind(status)];
+      expect({ glyph, tone }).toEqual(changeIcon(status));
+    }
+  });
+
+  it('has a 16 px Octicons path for the circle-slash glyph', () => {
+    expect(CIRCLE_SLASH).toMatch(/^M[\d.]/);
+    expect(Object.values(CHANGE_GLYPHS)).not.toContain(CIRCLE_SLASH);
   });
 });

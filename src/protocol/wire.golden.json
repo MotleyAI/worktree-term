@@ -1,7 +1,7 @@
 {
   "protocolVersions": {
-    "daemon": 14,
-    "browser": 19
+    "daemon": 15,
+    "browser": 20
   },
   "constants": {
     "MAX_FRAME": 16777216,
@@ -1627,12 +1627,16 @@
                 ],
                 "additionalProperties": false
               }
+            },
+            "openspec": {
+              "type": "boolean"
             }
           },
           "required": [
             "t",
             "repo",
-            "changes"
+            "changes",
+            "openspec"
           ],
           "additionalProperties": false
         }
@@ -3802,12 +3806,16 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "openspec": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
                     "t",
                     "repo",
-                    "changes"
+                    "changes",
+                    "openspec"
                   ],
                   "additionalProperties": false
                 }
@@ -4519,12 +4527,17 @@
     },
     {
       "dir": "clientToDaemon",
-      "json": "{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[{\"worktree\":\"/r/a\",\"id\":\"dev-1-foo\",\"state\":\"active\",\"tasks\":{\"done\":7,\"total\":9}},{\"worktree\":\"/r/b\",\"id\":\"dev-2-bar\",\"state\":\"unpushed\",\"tasks\":null}]}",
+      "json": "{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[{\"worktree\":\"/r/a\",\"id\":\"dev-1-foo\",\"state\":\"active\",\"tasks\":{\"done\":7,\"total\":9}},{\"worktree\":\"/r/b\",\"id\":\"dev-2-bar\",\"state\":\"unpushed\",\"tasks\":null}],\"openspec\":true}",
       "valid": false
     },
     {
       "dir": "clientToDaemon",
-      "json": "{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[]}",
+      "json": "{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[],\"openspec\":false}",
+      "valid": false
+    },
+    {
+      "dir": "clientToDaemon",
+      "json": "{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[],\"openspec\":true}",
       "valid": false
     },
     {
@@ -4864,12 +4877,17 @@
     },
     {
       "dir": "clientToDaemon",
-      "json": "{\"t\":\"host\",\"host\":0,\"m\":{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[{\"worktree\":\"/r/a\",\"id\":\"dev-1-foo\",\"state\":\"active\",\"tasks\":{\"done\":7,\"total\":9}},{\"worktree\":\"/r/b\",\"id\":\"dev-2-bar\",\"state\":\"unpushed\",\"tasks\":null}]}}",
+      "json": "{\"t\":\"host\",\"host\":0,\"m\":{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[{\"worktree\":\"/r/a\",\"id\":\"dev-1-foo\",\"state\":\"active\",\"tasks\":{\"done\":7,\"total\":9}},{\"worktree\":\"/r/b\",\"id\":\"dev-2-bar\",\"state\":\"unpushed\",\"tasks\":null}],\"openspec\":true}}",
       "valid": false
     },
     {
       "dir": "clientToDaemon",
-      "json": "{\"t\":\"host\",\"host\":0,\"m\":{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[]}}",
+      "json": "{\"t\":\"host\",\"host\":0,\"m\":{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[],\"openspec\":false}}",
+      "valid": false
+    },
+    {
+      "dir": "clientToDaemon",
+      "json": "{\"t\":\"host\",\"host\":0,\"m\":{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[],\"openspec\":true}}",
       "valid": false
     },
     {
@@ -5794,12 +5812,17 @@
     },
     {
       "dir": "daemonToClient",
-      "json": "{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[{\"worktree\":\"/r/a\",\"id\":\"dev-1-foo\",\"state\":\"active\",\"tasks\":{\"done\":7,\"total\":9}},{\"worktree\":\"/r/b\",\"id\":\"dev-2-bar\",\"state\":\"unpushed\",\"tasks\":null}]}",
+      "json": "{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[{\"worktree\":\"/r/a\",\"id\":\"dev-1-foo\",\"state\":\"active\",\"tasks\":{\"done\":7,\"total\":9}},{\"worktree\":\"/r/b\",\"id\":\"dev-2-bar\",\"state\":\"unpushed\",\"tasks\":null}],\"openspec\":true}",
       "valid": true
     },
     {
       "dir": "daemonToClient",
-      "json": "{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[]}",
+      "json": "{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[],\"openspec\":false}",
+      "valid": true
+    },
+    {
+      "dir": "daemonToClient",
+      "json": "{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[],\"openspec\":true}",
       "valid": true
     },
     {
@@ -6139,12 +6162,17 @@
     },
     {
       "dir": "daemonToClient",
-      "json": "{\"t\":\"host\",\"host\":0,\"m\":{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[{\"worktree\":\"/r/a\",\"id\":\"dev-1-foo\",\"state\":\"active\",\"tasks\":{\"done\":7,\"total\":9}},{\"worktree\":\"/r/b\",\"id\":\"dev-2-bar\",\"state\":\"unpushed\",\"tasks\":null}]}}",
+      "json": "{\"t\":\"host\",\"host\":0,\"m\":{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[{\"worktree\":\"/r/a\",\"id\":\"dev-1-foo\",\"state\":\"active\",\"tasks\":{\"done\":7,\"total\":9}},{\"worktree\":\"/r/b\",\"id\":\"dev-2-bar\",\"state\":\"unpushed\",\"tasks\":null}],\"openspec\":true}}",
       "valid": false
     },
     {
       "dir": "daemonToClient",
-      "json": "{\"t\":\"host\",\"host\":0,\"m\":{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[]}}",
+      "json": "{\"t\":\"host\",\"host\":0,\"m\":{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[],\"openspec\":false}}",
+      "valid": false
+    },
+    {
+      "dir": "daemonToClient",
+      "json": "{\"t\":\"host\",\"host\":0,\"m\":{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[],\"openspec\":true}}",
       "valid": false
     },
     {
@@ -7069,12 +7097,17 @@
     },
     {
       "dir": "browserToHub",
-      "json": "{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[{\"worktree\":\"/r/a\",\"id\":\"dev-1-foo\",\"state\":\"active\",\"tasks\":{\"done\":7,\"total\":9}},{\"worktree\":\"/r/b\",\"id\":\"dev-2-bar\",\"state\":\"unpushed\",\"tasks\":null}]}",
+      "json": "{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[{\"worktree\":\"/r/a\",\"id\":\"dev-1-foo\",\"state\":\"active\",\"tasks\":{\"done\":7,\"total\":9}},{\"worktree\":\"/r/b\",\"id\":\"dev-2-bar\",\"state\":\"unpushed\",\"tasks\":null}],\"openspec\":true}",
       "valid": false
     },
     {
       "dir": "browserToHub",
-      "json": "{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[]}",
+      "json": "{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[],\"openspec\":false}",
+      "valid": false
+    },
+    {
+      "dir": "browserToHub",
+      "json": "{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[],\"openspec\":true}",
       "valid": false
     },
     {
@@ -7414,12 +7447,17 @@
     },
     {
       "dir": "browserToHub",
-      "json": "{\"t\":\"host\",\"host\":0,\"m\":{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[{\"worktree\":\"/r/a\",\"id\":\"dev-1-foo\",\"state\":\"active\",\"tasks\":{\"done\":7,\"total\":9}},{\"worktree\":\"/r/b\",\"id\":\"dev-2-bar\",\"state\":\"unpushed\",\"tasks\":null}]}}",
+      "json": "{\"t\":\"host\",\"host\":0,\"m\":{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[{\"worktree\":\"/r/a\",\"id\":\"dev-1-foo\",\"state\":\"active\",\"tasks\":{\"done\":7,\"total\":9}},{\"worktree\":\"/r/b\",\"id\":\"dev-2-bar\",\"state\":\"unpushed\",\"tasks\":null}],\"openspec\":true}}",
       "valid": false
     },
     {
       "dir": "browserToHub",
-      "json": "{\"t\":\"host\",\"host\":0,\"m\":{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[]}}",
+      "json": "{\"t\":\"host\",\"host\":0,\"m\":{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[],\"openspec\":false}}",
+      "valid": false
+    },
+    {
+      "dir": "browserToHub",
+      "json": "{\"t\":\"host\",\"host\":0,\"m\":{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[],\"openspec\":true}}",
       "valid": false
     },
     {
@@ -8344,12 +8382,17 @@
     },
     {
       "dir": "hubToBrowser",
-      "json": "{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[{\"worktree\":\"/r/a\",\"id\":\"dev-1-foo\",\"state\":\"active\",\"tasks\":{\"done\":7,\"total\":9}},{\"worktree\":\"/r/b\",\"id\":\"dev-2-bar\",\"state\":\"unpushed\",\"tasks\":null}]}",
+      "json": "{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[{\"worktree\":\"/r/a\",\"id\":\"dev-1-foo\",\"state\":\"active\",\"tasks\":{\"done\":7,\"total\":9}},{\"worktree\":\"/r/b\",\"id\":\"dev-2-bar\",\"state\":\"unpushed\",\"tasks\":null}],\"openspec\":true}",
       "valid": false
     },
     {
       "dir": "hubToBrowser",
-      "json": "{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[]}",
+      "json": "{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[],\"openspec\":false}",
+      "valid": false
+    },
+    {
+      "dir": "hubToBrowser",
+      "json": "{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[],\"openspec\":true}",
       "valid": false
     },
     {
@@ -8689,12 +8732,17 @@
     },
     {
       "dir": "hubToBrowser",
-      "json": "{\"t\":\"host\",\"host\":0,\"m\":{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[{\"worktree\":\"/r/a\",\"id\":\"dev-1-foo\",\"state\":\"active\",\"tasks\":{\"done\":7,\"total\":9}},{\"worktree\":\"/r/b\",\"id\":\"dev-2-bar\",\"state\":\"unpushed\",\"tasks\":null}]}}",
+      "json": "{\"t\":\"host\",\"host\":0,\"m\":{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[{\"worktree\":\"/r/a\",\"id\":\"dev-1-foo\",\"state\":\"active\",\"tasks\":{\"done\":7,\"total\":9}},{\"worktree\":\"/r/b\",\"id\":\"dev-2-bar\",\"state\":\"unpushed\",\"tasks\":null}],\"openspec\":true}}",
       "valid": true
     },
     {
       "dir": "hubToBrowser",
-      "json": "{\"t\":\"host\",\"host\":0,\"m\":{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[]}}",
+      "json": "{\"t\":\"host\",\"host\":0,\"m\":{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[],\"openspec\":false}}",
+      "valid": true
+    },
+    {
+      "dir": "hubToBrowser",
+      "json": "{\"t\":\"host\",\"host\":0,\"m\":{\"t\":\"changeStatus\",\"repo\":\"/home/u/repo\",\"changes\":[],\"openspec\":true}}",
       "valid": true
     },
     {

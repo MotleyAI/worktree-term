@@ -379,7 +379,16 @@ describe('HubStore pull request statuses', () => {
 
 describe('HubStore change statuses', () => {
   const CHANGE: ChangeStatus = { worktree: WT, id: 'dev-1-foo', state: 'active', tasks: { done: 7, total: 9 } };
-  const changeStatus = (changes: ChangeStatus[], repo = REPO) => ({ t: 'changeStatus', repo, changes }) as const;
+  const changeStatus = (changes: ChangeStatus[], repo = REPO, openspec = true) => ({ t: 'changeStatus', repo, changes, openspec }) as const;
+  const repoState = (worktrees: Worktree[] = [worktree(REPO)]) => ({
+    t: 'repoState' as const,
+    repo: REPO,
+    origin: null,
+    worktrees,
+    terminals: [],
+    checked: [],
+    layouts: [],
+  });
 
   it('has none before a changeStatus', () => {
     expect(watched().repo(0, REPO)?.changes).toEqual([]);
@@ -451,6 +460,58 @@ describe('HubStore change statuses', () => {
     store.clearHost(0);
     store.apply(0, changeStatus([CHANGE]));
     expect(store.repo(0, REPO)).toBeNull();
+  });
+
+  describe('openspec', () => {
+    it('is false before a changeStatus', () => {
+      expect(watched().repo(0, REPO)?.openspec).toBe(false);
+    });
+
+    it('follows the latest changeStatus, also with no change listed', () => {
+      const store = watched();
+      store.apply(0, changeStatus([], REPO, true));
+      expect(store.repo(0, REPO)?.openspec).toBe(true);
+      store.apply(0, changeStatus([CHANGE], REPO, true));
+      expect(store.repo(0, REPO)?.openspec).toBe(true);
+      store.apply(0, changeStatus([], REPO, false));
+      expect(store.repo(0, REPO)?.openspec).toBe(false);
+    });
+
+    it('is kept through worktree and pull request changes and reset to false by repoState', () => {
+      const store = watched();
+      store.apply(0, changeStatus([], REPO, true));
+      store.apply(0, { t: 'worktreesChanged', repo: REPO, worktrees: [worktree(REPO)] });
+      store.apply(0, { t: 'prStatus', repo: REPO, prs: [] });
+      expect(store.repo(0, REPO)?.openspec).toBe(true);
+      store.apply(0, repoState());
+      expect(store.repo(0, REPO)?.openspec).toBe(false);
+    });
+
+    it('is kept per host and repo', () => {
+      const store = watched();
+      store.apply(1, repoState());
+      store.apply(0, { ...repoState(), repo: '/r/other' });
+      store.apply(1, changeStatus([], REPO, true));
+      expect(store.repo(1, REPO)?.openspec).toBe(true);
+      expect(store.repo(0, REPO)?.openspec).toBe(false);
+      expect(store.repo(0, '/r/other')?.openspec).toBe(false);
+    });
+
+    it('is false again once a dropped repo is watched again', () => {
+      const store = watched();
+      store.apply(0, changeStatus([], REPO, true));
+      store.dropRepo(0, REPO);
+      store.apply(0, repoState());
+      expect(store.repo(0, REPO)?.openspec).toBe(false);
+    });
+
+    it('is false again once a cleared host’s repo is watched again', () => {
+      const store = watched();
+      store.apply(0, changeStatus([], REPO, true));
+      store.clearHost(0);
+      store.apply(0, repoState());
+      expect(store.repo(0, REPO)?.openspec).toBe(false);
+    });
   });
 });
 

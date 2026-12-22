@@ -66,6 +66,21 @@ const makeOpenspecRepo = (refFormat?: 'reftable'): void => {
   repo = realpathSync(path);
 };
 
+/** Makes `repo` a repo without `openspec/`, with one commit on `main`. */
+const makePlainRepo = (): void => {
+  const path = join(host.dir, 'plain');
+  mkdirSync(path, { recursive: true });
+  git(path, 'init', '-q', '-b', 'main');
+  write(join(path, 'README.md'), '# Plain\n');
+  commit(path, 'readme');
+  repo = realpathSync(path);
+};
+
+const detachedWorktree = (path: string): string => {
+  git(repo, 'worktree', 'add', '-q', '--detach', path);
+  return realpathSync(path);
+};
+
 const activeDir = (wt: string, id = ID): string => join(wt, 'openspec', 'changes', id);
 const archivedDir = (wt: string, id = ID, date = DATE): string => join(wt, 'openspec', 'changes', 'archive', `${date}-${id}`);
 
@@ -107,6 +122,10 @@ const statuses = (
   done: (changes: readonly ChangeStatus[]) => boolean = () => true,
   timeout = FIRST_MS,
 ): Promise<EventOf<'changeStatus'>> => client.waitFor('changeStatus', (m) => m.repo === repo && done(m.changes), { from, timeout });
+
+/** The next changeStatus of `repo` from message `from` on whose `openspec` is `openspec`. */
+const flagged = (client: DaemonClient, from: number, openspec: boolean, timeout = FIRST_MS): Promise<EventOf<'changeStatus'>> =>
+  client.waitFor('changeStatus', (m) => m.repo === repo && m.openspec === openspec, { from, timeout });
 
 /** Waits for `wt`'s entry to reach `state`. */
 const becomes = async (
@@ -161,6 +180,7 @@ describe('active changes', () => {
     await client.watch(repo);
     const first = await statuses(client, 0, (cs) => entry(cs, wt) !== undefined);
     expect(first.changes).toEqual([{ worktree: wt, id: ID, state: 'active', tasks: { done: 7, total: 9 } }]);
+    expect(first.openspec).toBe(true);
   });
 
   it('sends the new progress within 1 s of a tasks.md edit', async () => {
@@ -198,6 +218,7 @@ describe('active changes', () => {
     await client.watch(repo);
     const m = await statuses(client, 0, (cs) => entry(cs, wt) !== undefined);
     expect(m.changes.map((c) => c.worktree)).toEqual([wt]);
+    expect(m.openspec).toBe(true);
     expect([noFolder, noOpenspec, realpathSync(detached), invalid, reserved].every((p) => entry(m.changes, p) === undefined)).toBe(true);
   });
 
@@ -429,6 +450,7 @@ describe('connections', () => {
     await start();
     const first = await watched();
     const kept = first.messages.filter((m) => m.t === 'changeStatus').at(-1);
+    expect(kept).toMatchObject({ openspec: true });
     const second = await host.client();
     const from = second.mark();
     await second.watch(repo);
@@ -438,6 +460,93 @@ describe('connections', () => {
     expect(types).toContain('changeStatus');
     expect(await statuses(second, from)).toEqual(kept);
     expect(entry((await statuses(second, from)).changes, wt)?.state).toBe('active');
+  });
+});
+
+describe('openspec flag', () => {
+  const KINDS: readonly (readonly [string, (path: string) => string])[] = [
+    ['on a branch', (path) => addWorktree(repo, path, 'egor/dev-7-new')],
+    ['detached', (path) => detachedWorktree(path)],
+    ['on egor/DEV-3-Baz', (path) => addWorktree(repo, path, 'egor/DEV-3-Baz')],
+  ];
+
+  const first = async (): Promise<EventOf<'changeStatus'>> => {
+    await start();
+    const client = await host.client();
+    await client.watch(repo);
+    return statuses(client, 0);
+  };
+
+  it('is true for a repo with openspec/ and no change', async () => {
+    expect(await first()).toEqual({ t: 'changeStatus', repo, changes: [], openspec: true });
+  });
+
+  it('is false for a repo without openspec/', async () => {
+    makePlainRepo();
+    expect(await first()).toEqual({ t: 'changeStatus', repo, changes: [], openspec: false });
+  });
+
+  it.each(KINDS.slice(1))('counts the only worktree with openspec/ when it is %s, listing no entry for it', async (_name, make) => {
+    makePlainRepo();
+    const wt = make(join(host.dir, 'wt-kind'));
+    mkdirSync(join(wt, 'openspec', 'changes', 'DEV-3-Baz'), { recursive: true });
+    expect(await first()).toEqual({ t: 'changeStatus', repo, changes: [], openspec: true });
+  });
+
+  it("does not count a bare repository's openspec/", async () => {
+    makePlainRepo();
+    const bare = join(host.dir, 'plain.git');
+    git(host.dir, 'clone', '-q', '--bare', repo, bare);
+    mkdirSync(join(bare, 'openspec'));
+    repo = realpathSync(bare);
+    addWorktree(repo, join(host.dir, 'wt-bare'), 'egor/dev-8-b');
+    expect(await first()).toEqual({ t: 'changeStatus', repo, changes: [], openspec: false });
+  });
+
+  it.each(KINDS)('follows openspec/ created and removed within 1 s in a worktree %s', async (_name, make) => {
+    makePlainRepo();
+    const wt = make(join(host.dir, 'wt-kind'));
+    await start();
+    const client = await watched();
+    expect(client.messages.filter((m) => m.t === 'changeStatus').at(-1)).toMatchObject({ openspec: false });
+    let from = client.mark();
+    mkdirSync(join(wt, 'openspec'));
+    expect(await flagged(client, from, true, BUDGET_MS)).toEqual({ t: 'changeStatus', repo, changes: [], openspec: true });
+    from = client.mark();
+    rmSync(join(wt, 'openspec'), { recursive: true });
+    expect(await flagged(client, from, false, BUDGET_MS)).toEqual({ t: 'changeStatus', repo, changes: [], openspec: false });
+  });
+
+  it('stays true, sending nothing, when one of two worktrees with openspec/ loses it', async () => {
+    const wt = addWorktree(repo, join(host.dir, 'wt-second'), 'egor/dev-7-new');
+    await start();
+    const client = await watched();
+    const from = client.mark();
+    rmSync(join(wt, 'openspec'), { recursive: true });
+    await sleep(BUDGET_MS + 500);
+    expect(typesSince(client, from)).not.toContain('changeStatus');
+    rmSync(join(repo, 'openspec'), { recursive: true });
+    await flagged(client, from, false, BUDGET_MS);
+    await sleep(300);
+    expect(client.messages.slice(from).filter((m) => m.t === 'changeStatus')).toEqual([
+      { t: 'changeStatus', repo, changes: [], openspec: false },
+    ]);
+  });
+
+  it('gives a second watcher the kept flag after repoState and before done', async () => {
+    makePlainRepo();
+    const wt = detachedWorktree(join(host.dir, 'wt-detached'));
+    mkdirSync(join(wt, 'openspec'));
+    await start();
+    await watched();
+    const second = await host.client();
+    const from = second.mark();
+    await second.watch(repo);
+    const types = typesSince(second, from);
+    expect(types[0]).toBe('repoState');
+    expect(types.at(-1)).toBe('done');
+    expect(types).toContain('changeStatus');
+    expect(await statuses(second, from)).toEqual({ t: 'changeStatus', repo, changes: [], openspec: true });
   });
 });
 
@@ -493,7 +602,9 @@ describe('bounds and failures', () => {
     const later = await host.client();
     const at = later.mark();
     await later.watch(repo);
-    expect(entry((await statuses(later, at)).changes, wt)?.state).toBe('archived');
+    const kept = await statuses(later, at);
+    expect(entry(kept.changes, wt)?.state).toBe('archived');
+    expect(kept.openspec).toBe(true);
   });
 
   it.skipIf(process.getuid?.() === 0)('logs a watch it cannot install and keeps the others working', async () => {

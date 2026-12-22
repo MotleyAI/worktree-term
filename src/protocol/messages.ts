@@ -182,6 +182,7 @@ const daemonEvents = [
       .array(changeStatus)
       .max(MAX_ENTRIES)
       .refine((changes) => distinct(changes.map((c) => c.worktree)), 'changes repeat a worktree'),
+    openspec: z.boolean(),
   }),
 ] as const;
 

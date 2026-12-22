@@ -283,8 +283,9 @@ export const daemonToClientSamples: MessageOf<'daemonToClient'>[] = [
   },
   { t: 'prStatus', repo: REPO, prs: [openPr, mergedPr] },
   { t: 'prStatus', repo: REPO, prs: [] },
-  { t: 'changeStatus', repo: REPO, changes: [activeChange, unpushedChange] },
-  { t: 'changeStatus', repo: REPO, changes: [] },
+  { t: 'changeStatus', repo: REPO, changes: [activeChange, unpushedChange], openspec: true },
+  { t: 'changeStatus', repo: REPO, changes: [], openspec: false },
+  { t: 'changeStatus', repo: REPO, changes: [], openspec: true },
   {
     t: 'repoState',
     repo: REPO,

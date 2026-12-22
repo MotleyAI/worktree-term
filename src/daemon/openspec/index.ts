@@ -3,7 +3,7 @@ import { createChanges, type Changes } from './monitor.js';
 import { runBounded } from './run.js';
 import { watchTarget } from './watch.js';
 
-export { createChanges, type ChangeWatch, type Changes, type ChangesOptions } from './monitor.js';
+export { createChanges, type ChangeReport, type ChangeWatch, type Changes, type ChangesOptions } from './monitor.js';
 
 const DEBOUNCE_MS = 100;
 

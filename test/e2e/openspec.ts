@@ -1,8 +1,9 @@
-import { appendFileSync, mkdirSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { addWorktree, git } from '../support/daemon-host.js';
 import { byTestId, TID, worktreeAt } from './contract.js';
+import { expect } from './fixture.js';
 
 export const SPEC = 'openspec/specs/web/spec.md';
 export const DATE = '2026-12-16';
@@ -77,3 +78,65 @@ export const COLOURS = {
 
 /** `locator`'s computed `color`. */
 export const colourOf = (locator: Locator): Promise<string> => locator.evaluate((el) => getComputedStyle(el).color);
+
+/** `--muted` and `--text`, as computed. */
+export const MUTED = 'rgb(146, 153, 166)';
+export const TEXT = 'rgb(231, 233, 237)';
+
+export type ChangeKind = 'active' | 'local' | 'archived' | 'conflict' | 'none';
+
+/** The change filter toggles in their order: test id, hover text, glyph colour when on. */
+export const CHANGE_FILTERS: readonly { kind: ChangeKind; tid: string; hover: string; on: string }[] = [
+  { kind: 'active', tid: TID.changeFilterActive, hover: 'Show only worktrees whose change is in progress', on: COLOURS.blue },
+  {
+    kind: 'local',
+    tid: TID.changeFilterLocal,
+    hover: 'Show only worktrees whose change is archived but not committed or not pushed',
+    on: COLOURS.amber,
+  },
+  { kind: 'archived', tid: TID.changeFilterArchived, hover: 'Show only worktrees whose change is archived', on: COLOURS.purple },
+  {
+    kind: 'conflict',
+    tid: TID.changeFilterConflict,
+    hover: 'Show only worktrees whose change is both active and archived',
+    on: COLOURS.red,
+  },
+  { kind: 'none', tid: TID.changeFilterNone, hover: 'Show only worktrees without a change icon', on: TEXT },
+];
+
+/** The change filter toggle of `kind`. */
+export const changeFilter = (page: Page, kind: ChangeKind): Locator =>
+  page.locator(byTestId(CHANGE_FILTERS.find((f) => f.kind === kind)?.tid ?? ''));
+
+/** Every change filter toggle shown. */
+export const changeFilters = (page: Page): Locator => page.locator(CHANGE_FILTERS.map((f) => byTestId(f.tid)).join(', '));
+
+/** Gives `wt` an empty `openspec/` directory. */
+export const addOpenspecDir = (wt: string): void => {
+  mkdirSync(join(wt, 'openspec'), { recursive: true });
+};
+
+/** Removes `wt`'s `openspec/` directory. */
+export const removeOpenspecDir = (wt: string): void => {
+  rmSync(join(wt, 'openspec'), { recursive: true, force: true });
+};
+
+export type ChangeState = 'active' | 'uncommitted' | 'unpushed' | 'archived' | 'conflict';
+
+/** A linked worktree of an `openspecRepo` on `branch` whose change is in `state`. */
+export const stateWorktree = (repo: string, branch: string, state: ChangeState): string => {
+  const wt = changeWorktree(repo, branch);
+  const id = idOf(branch);
+  if (state === 'active') return wt;
+  archive(wt, id);
+  if (state === 'conflict') git(wt, 'checkout', '-q', 'HEAD', '--', `openspec/changes/${id}`);
+  if (state === 'uncommitted' || state === 'conflict') return wt;
+  commitOpenspec(wt, 'archive');
+  if (state === 'archived') push(wt, branch);
+  return wt;
+};
+
+/** Waits until each `[path, state]` row shows its change icon in that state. */
+export const settled = async (page: Page, rows: readonly (readonly [string, ChangeState])[], host = 0): Promise<void> => {
+  for (const [path, state] of rows) await expect(changeIcon(page, path, host)).toHaveAttribute('data-state', state, { timeout: 10_000 });
+};

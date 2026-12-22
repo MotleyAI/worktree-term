@@ -24,6 +24,7 @@ import {
   type TerminalTab,
 } from '../layout/index.js';
 import type { Box, TerminalManager } from '../terminals/index.js';
+import { rowKind, usesOpenSpec, type ChangeKind } from './changes.js';
 import { cloneStep, initialCloneState, type CloneAction, type CloneState } from './clones.js';
 import { closeTargets, needsConfirm } from './closing.js';
 import type { EditorFailure } from './editor.js';
@@ -33,18 +34,22 @@ import { keymap, type Action } from './keymap.js';
 import { pickerValid, type PickerContext, type PickerOp, type PickerWorld } from './picker.js';
 import { groupRemoval, orderedGroups, repoGroups, sentTabOrder, type GroupMember, type RepoGroup } from './groups.js';
 import {
+  changeFilterOf,
   clampSidebarWidth,
   defaultRow,
   groupRows,
   isFilterOn,
   keptNote,
+  parseChangeFilters,
   parseSidebarWidth,
   removalReasons,
   searchOf,
   visibleRows,
+  withChangeFilter,
   withFilter,
   withSearch,
   type FilterSwitch,
+  type RepoChangeFilters,
   type RepoFilters,
   type RepoSearches,
   type RowId,
@@ -66,6 +71,7 @@ const REPO_KEY = 'wtd.repo';
 const WORKTREES_KEY = 'wtd.worktrees';
 const FILTER_KEYS: Readonly<Record<FilterSwitch, string>> = { checked: 'wtd.filters', open: 'wtd.openFilters' };
 const SEARCHES_KEY = 'wtd.searches';
+const CHANGE_FILTERS_KEY = 'wtd.changeFilters';
 const SIDEBAR_WIDTH_KEY = 'wtd.sidebarWidth';
 
 const load = (key: string): string | null => localStorage.getItem(key);
@@ -230,6 +236,7 @@ export class View {
   readonly filters = signal<RepoFilters>(loadRecord(FILTER_KEYS.checked));
   readonly openFilters = signal<RepoFilters>(loadRecord(FILTER_KEYS.open));
   readonly searches = signal<RepoSearches>(loadRecord(SEARCHES_KEY));
+  readonly changeFilters = signal<RepoChangeFilters>(parseChangeFilters(load(CHANGE_FILTERS_KEY)));
   readonly sidebarWidth = signal<number>(parseSidebarWidth(load(SIDEBAR_WIDTH_KEY)));
   /** The terminal area in client coordinates. */
   readonly area = signal<Rect>({ left: 0, top: 0, width: 0, height: 0 });
@@ -330,6 +337,13 @@ export class View {
       open: key !== null && isFilterOn(this.openFilters.value, key, 'open'),
     };
   });
+  /** Whether the selected tab shows the change filter toggles: a member reports an `openspec/` directory. */
+  readonly changeFiltersShown = computed<boolean>(() => usesOpenSpec(this.memberStates.value));
+  /** The selected tab's change filter kinds that are on; none while the toggles are hidden. */
+  readonly changeFilter = computed<readonly ChangeKind[]>(() => {
+    const key = this.tab.value?.key;
+    return key === undefined || !this.changeFiltersShown.value ? [] : changeFilterOf(this.changeFilters.value, key);
+  });
   /** The selected tab's name search. */
   readonly search = computed<string>(() => {
     const tab = this.tab.value;
@@ -386,7 +400,13 @@ export class View {
   });
   /** The selected worktree's path. */
   private readonly path = computed<string | null>(() => this.worktree.value?.path ?? null);
-  readonly listed = computed<SidebarRow[]>(() => visibleRows(this.rows.value, this.filter.value, this.search.value, this.worktree.value));
+  readonly listed = computed<SidebarRow[]>(() => {
+    const members = this.memberStates.value;
+    return visibleRows(this.rows.value, this.filter.value, this.search.value, this.worktree.value, {
+      on: this.changeFilter.value,
+      kindOf: (row) => rowKind(members, row),
+    });
+  });
   readonly terminals = computed<Terminal[]>(() => {
     const path = this.path.value;
     return (this.repo.value?.terminals ?? []).filter((t) => t.worktree === path);
@@ -658,6 +678,15 @@ export class View {
     const selection = this.selection.value;
     if (selection?.derived !== true || selection.row === null) return;
     this.heldDefaults.value = { ...this.heldDefaults.peek(), [selection.key]: selection.row };
+  }
+
+  /** Turns the selected tab's change filter `kind` on or off, leaving its default selection held. */
+  setChangeFilter(kind: ChangeKind, on: boolean): void {
+    const tab = this.tab.value;
+    if (tab === null) return;
+    const filters = withChangeFilter(this.changeFilters.value, tab.key, kind, on);
+    this.changeFilters.value = filters;
+    this.store(CHANGE_FILTERS_KEY, JSON.stringify(filters));
   }
 
   /** Sets the selected repo's name search; empty shows every worktree. */

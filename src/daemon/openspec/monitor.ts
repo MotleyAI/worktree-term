@@ -15,11 +15,17 @@ export interface ChangeWatch {
   close: () => void;
 }
 
+/** A repo's change entries and whether any of its non-bare worktrees has an `openspec/` directory. */
+export interface ChangeReport {
+  changes: ChangeStatus[];
+  openspec: boolean;
+}
+
 export interface Changes {
-  /** Derives every worktree of `repo` now and on file-system events until closed; `changed` gets each new list. */
-  watch: (repo: string, worktrees: readonly Worktree[], changed: (changes: ChangeStatus[]) => void) => ChangeWatch;
-  /** The last list sent for `repo`, or null before one. */
-  cached: (repo: string) => ChangeStatus[] | null;
+  /** Derives every worktree of `repo` now and on file-system events until closed; `changed` gets each new report. */
+  watch: (repo: string, worktrees: readonly Worktree[], changed: (changes: ChangeStatus[], openspec: boolean) => void) => ChangeWatch;
+  /** The last report sent for `repo`, or null before one. */
+  cached: (repo: string) => ChangeReport | null;
   /** Stops every watch and computation and settles once the computations ended. */
   close: () => Promise<void>;
 }
@@ -37,6 +43,8 @@ interface Tree {
   repo: RepoState;
   worktree: Worktree;
   entry: ChangeStatus | null;
+  /** The last successful result found an `openspec/` directory. */
+  openspec: boolean;
   /** A result, or a failure, came in since the watch started. */
   derived: boolean;
   /** Raised by every event; a computation started at an older one is superseded. */
@@ -52,11 +60,11 @@ interface Tree {
 
 interface RepoState {
   repo: string;
-  changed: (changes: ChangeStatus[]) => void;
+  changed: (changes: ChangeStatus[], openspec: boolean) => void;
   trees: Map<string, Tree>;
   watches: Map<string, Watch>;
-  /** The last list sent, null before the first. */
-  list: ChangeStatus[] | null;
+  /** The last report sent, null before the first. */
+  report: ChangeReport | null;
   sent: string;
   logged: boolean;
   timer: ReturnType<typeof setTimeout> | null;
@@ -118,16 +126,17 @@ export const createChanges = ({ derive, repoTargets, watch, log, debounceMs }: C
   const publish = (repo: RepoState): void => {
     if (repo.closed) return;
     const trees = [...repo.trees.values()];
-    if (repo.list === null && trees.some((t) => !t.derived)) return;
-    const list = trees
+    if (repo.report === null && trees.some((t) => !t.derived)) return;
+    const changes = trees
       .map((t) => t.entry)
       .filter((e): e is ChangeStatus => e !== null)
       .sort((a, b) => (a.worktree < b.worktree ? -1 : Number(a.worktree > b.worktree)));
-    const sent = JSON.stringify(list);
-    if (repo.list !== null && sent === repo.sent) return;
-    repo.list = list;
+    const report = { changes, openspec: trees.some((t) => t.openspec) };
+    const sent = JSON.stringify(report);
+    if (repo.report !== null && sent === repo.sent) return;
+    repo.report = report;
     repo.sent = sent;
-    repo.changed(list);
+    repo.changed(changes, report.openspec);
   };
 
   const pump = (): void => {
@@ -157,6 +166,7 @@ export const createChanges = ({ derive, repoTargets, watch, log, debounceMs }: C
       tree.derived = true;
     } else if (current) {
       tree.entry = result.change;
+      tree.openspec = result.openspec;
       tree.derived = true;
     } else return;
     if (current && result.targets !== undefined) {
@@ -233,6 +243,7 @@ export const createChanges = ({ derive, repoTargets, watch, log, debounceMs }: C
       repo,
       worktree,
       entry: null,
+      openspec: false,
       derived: false,
       generation: 0,
       running: null,
@@ -267,7 +278,7 @@ export const createChanges = ({ derive, repoTargets, watch, log, debounceMs }: C
         changed,
         trees: new Map(),
         watches: new Map(),
-        list: null,
+        report: null,
         sent: '',
         logged: false,
         timer: null,
@@ -306,7 +317,7 @@ export const createChanges = ({ derive, repoTargets, watch, log, debounceMs }: C
         },
       };
     },
-    cached: (repo) => repos.get(repo)?.list ?? null,
+    cached: (repo) => repos.get(repo)?.report ?? null,
     close: async () => {
       closed = true;
       queue.length = 0;

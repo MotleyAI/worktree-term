@@ -9,7 +9,7 @@ import { hubButtonLabel, hubLineText, hubsMenu, hubStep, initialHubState, type H
 import { EDITOR_HINT, EDITOR_TITLE, editorBlocker, editorFailure, editorSave, type EditorFailure } from './editor.js';
 import { aggregate, exitNote, markTitle, ringTitle, worktreeTitle, type Aggregate } from './marks.js';
 import { activeSpot, choicesTakeFocus } from './focus.js';
-import { CHANGE_GLYPHS, changeHover, changeIcon, rowChange } from './changes.js';
+import { CHANGE_FILTERS, CHANGE_GLYPHS, CHANGE_KINDS, CIRCLE_SLASH, changeHover, changeIcon, rowChange } from './changes.js';
 import { PR_GLYPHS, prHover, prIcon, rowPr } from './prs.js';
 import { dropPosition, pickerKey, presetFromForm } from './picker.js';
 import { droppedTabOrder, hostPath, type RepoGroup } from './groups.js';
@@ -1756,6 +1756,38 @@ const FilterToggle = ({
   );
 };
 
+/** The selected tab's change filter toggles, shown while a repo of the tab uses OpenSpec. */
+const ChangeFilters = ({ view }: { view: View }) => {
+  if (!view.changeFiltersShown.value) return null;
+  const on = view.changeFilter.value;
+  return (
+    <span class="change-filters">
+      {CHANGE_KINDS.map((kind) => {
+        const { glyph, tone, hover } = CHANGE_FILTERS[kind];
+        const pressed = on.includes(kind);
+        return (
+          <button
+            key={kind}
+            type="button"
+            class={`change-filter change-filter-${tone}`}
+            data-testid={`change-filter-${kind}`}
+            title={hover}
+            aria-label={hover}
+            aria-pressed={pressed ? 'true' : 'false'}
+            onClick={() => {
+              view.setChangeFilter(kind, !pressed);
+            }}
+          >
+            <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true">
+              <path d={glyph === 'circleSlash' ? CIRCLE_SLASH : CHANGE_GLYPHS[glyph]} />
+            </svg>
+          </button>
+        );
+      })}
+    </span>
+  );
+};
+
 /** Each row's hover path, terminals, pull request, change and pill, from the member of the selected tab holding it. */
 const rowDetails = (client: HubClient, view: View, row: SidebarRow) => {
   const members = view.memberStates.value;
@@ -1782,11 +1814,12 @@ const Workspace = ({ client, manager, view }: AppProps) => {
     <div class="workspace">
       <nav class="sidebar" style={{ width: px(view.sidebarWidth.value) }}>
         <div class="sidebar-header">
-          <span class="sidebar-title">Worktrees</span>
           <WorktreeSearch view={view} />
           <span class="sidebar-filters">
             <FilterToggle view={view} which="checked" label="Starred" title="Show starred worktrees only" testId="filter-checked" />
             <FilterToggle view={view} which="open" label="Open" title="Show only worktrees with open terminals" testId="filter-open" />
+            {/* Keyed by tab: switching tabs mounts the toggles in place, so only a click animates them. */}
+            <ChangeFilters key={view.tab.value?.key ?? ''} view={view} />
           </span>
         </div>
         <div class="worktree-list">

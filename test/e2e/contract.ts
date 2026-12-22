@@ -66,8 +66,18 @@ export const TID = {
   filterChecked: 'filter-checked',
   /** Checkbox input in a label directly after `filterChecked`'s, the label's text "Open" and its `title` and the input's `aria-label` "Show only worktrees with open terminals": checked = show only worktrees with at least one terminal, in the selected repo; each repo keeps its own, across reloads. */
   filterOpen: 'filter-open',
-  /** Text input between the sidebar title and `filterChecked`: lists only worktrees whose label contains its trimmed text, ignoring case, plus the selected one; each repo keeps its own, across reloads. */
+  /** Text input, the sidebar header's first control (the header has no title), before `filterChecked`: lists only worktrees whose label contains its trimmed text, ignoring case, plus the selected one; each repo keeps its own, across reloads. */
   worktreeSearch: 'worktree-search',
+  /** "In progress" change filter: a `<button>`, the next control after `filterOpen`, present only while a repo of the selected tab uses OpenSpec; shows an SVG glyph and no text; `title` and `aria-label` = its hover text; `aria-pressed` = on; its computed `color` is the glyph's colour. The next four follow it in order. */
+  changeFilterActive: 'change-filter-active',
+  /** "Archived locally" change filter (`uncommitted`, `unpushed`); as `changeFilterActive`. */
+  changeFilterLocal: 'change-filter-local',
+  /** "Archived" change filter (`archived`); as `changeFilterActive`. */
+  changeFilterArchived: 'change-filter-archived',
+  /** "Conflict" change filter (`conflict`); as `changeFilterActive`. */
+  changeFilterConflict: 'change-filter-conflict',
+  /** "No icon" change filter (rows without a change icon); as `changeFilterActive`. */
+  changeFilterNone: 'change-filter-none',
   /** Button beside `worktreeSearch`, present only while it holds text; empties it. */
   worktreeSearchClear: 'worktree-search-clear',
   /** Context menu of a worktree entry; Escape or a press outside closes it. */

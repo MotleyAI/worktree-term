@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { HostEntry, Layout, Terminal, Worktree } from '../../protocol/index.js';
+import type { ChangeStatus, HostEntry, Layout, Terminal, Worktree } from '../../protocol/index.js';
 import { HubClient, RequestError } from '../client/index.js';
 import type { TerminalManager } from '../terminals/index.js';
 import type { PageFocus } from './focus.js';
@@ -720,6 +720,293 @@ describe('View', () => {
         expect(view.worktree.value).toEqual({ host: 0, path: APP });
         reopen();
         expect(view.worktree.value).toEqual({ host: 0, path: B });
+      });
+    });
+  });
+
+  describe('change filters', () => {
+    const APP = '/r/app';
+    const B = '/r/app.w/b';
+    const C = '/r/app.w/c';
+    const D = '/r/app.w/d';
+    const OTHER = '/r/other';
+    const KEY = `local:${APP}`;
+    const CHANGES_KEY = 'wtd.changeFilters';
+
+    /** Reports `repo` with worktrees `<repo>`, then `<repo>.w/b`, `c` and `d`. */
+    const state = (terminals: readonly Terminal[] = [], repo = APP): void => {
+      client.store.apply(0, {
+        t: 'repoState',
+        repo,
+        origin: null,
+        worktrees: [worktree(repo, true), ...['b', 'c', 'd'].map((w) => worktree(`${repo}.w/${w}`, false))],
+        terminals: [...terminals],
+        checked: [],
+        layouts: [],
+      });
+    };
+    const change = (path: string, changeState: ChangeStatus['state']): ChangeStatus => ({
+      worktree: path,
+      id: `dev-1-${path.slice(path.lastIndexOf('/') + 1)}`,
+      state: changeState,
+      tasks: changeState === 'active' ? { done: 0, total: 1 } : null,
+    });
+    const status = (changes: readonly ChangeStatus[], openspec = true, repo = APP, hostIdx = 0): void => {
+      client.store.apply(hostIdx, { t: 'changeStatus', repo, changes: [...changes], openspec });
+    };
+    const stored = (key: string): unknown => JSON.parse(localStorage.getItem(key) ?? 'null');
+    const listed = (): string[] => view.listed.value.map((e) => e.path);
+    const tabOf = (repo: string): (typeof view.tabs.value)[number] => {
+      const tab = view.tabs.value.find((t) => t.repo === repo);
+      if (tab === undefined) throw new Error(`no tab ${repo}`);
+      return tab;
+    };
+    const reopen = (): void => {
+      view = new View(client, manager);
+    };
+    /** `b` in progress, `c` archived, `d` archived but not committed. */
+    const CHANGES = [change(B, 'active'), change(C, 'archived'), change(D, 'uncommitted')];
+
+    beforeEach(() => {
+      vi.stubGlobal('requestAnimationFrame', () => 0);
+      client.store.hosts.value = [host(0, [APP, OTHER])];
+    });
+
+    it('shows the toggles only while a member of the tab has openspec true', () => {
+      state();
+      expect(view.changeFiltersShown.value).toBe(false);
+      status([], true);
+      expect(view.changeFiltersShown.value).toBe(true);
+      status([], false);
+      expect(view.changeFiltersShown.value).toBe(false);
+      status([], true);
+      state();
+      expect(view.changeFiltersShown.value).toBe(false);
+    });
+
+    it('lists every worktree while no kind is on', () => {
+      state();
+      status(CHANGES);
+      expect(view.changeFilter.value).toEqual([]);
+      expect(listed()).toEqual([APP, B, C, D]);
+    });
+
+    it('lists only the worktrees of the kinds that are on, and the selected one', () => {
+      state();
+      status(CHANGES);
+      view.setChangeFilter('archived', true);
+      expect(view.changeFilter.value).toEqual(['archived']);
+      expect(listed()).toEqual([APP, C]);
+      view.setChangeFilter('active', true);
+      expect(view.changeFilter.value).toEqual(['active', 'archived']);
+      expect(listed()).toEqual([APP, B, C]);
+      view.setChangeFilter('archived', false);
+      view.setChangeFilter('none', true);
+      expect(listed()).toEqual([APP, B]);
+    });
+
+    it('combines with the switches and the name search', () => {
+      state([terminal(1, B), terminal(2, C)]);
+      status([change(B, 'active'), change(C, 'archived'), change(D, 'active')]);
+      view.setChangeFilter('active', true);
+      view.setFilter('open', true);
+      expect(view.worktree.value).toEqual({ host: 0, path: B });
+      expect(listed()).toEqual([B]);
+      view.selectWorktree({ host: 0, path: APP });
+      expect(listed()).toEqual([APP, B]);
+      view.setSearch('none');
+      expect(listed()).toEqual([APP]);
+      view.setSearch('B');
+      expect(listed()).toEqual([APP, B]);
+    });
+
+    it('follows change states as they arrive', () => {
+      state();
+      status([change(B, 'active')]);
+      view.setChangeFilter('archived', true);
+      expect(listed()).toEqual([APP]);
+      status([change(B, 'uncommitted')]);
+      expect(listed()).toEqual([APP]);
+      status([change(B, 'archived')]);
+      expect(listed()).toEqual([APP, B]);
+    });
+
+    it('stores each tab’s kinds under their own key and restores them on a new page', () => {
+      state();
+      state([], OTHER);
+      status(CHANGES);
+      status([], true, OTHER);
+      view.setChangeFilter('none', true);
+      view.setChangeFilter('active', true);
+      expect(stored(CHANGES_KEY)).toEqual({ [KEY]: ['active', 'none'] });
+      view.selectRepo(tabOf(OTHER));
+      expect(view.changeFilter.value).toEqual([]);
+      view.setChangeFilter('archived', true);
+      view.setChangeFilter('archived', false);
+      expect(stored(CHANGES_KEY)).toEqual({ [KEY]: ['active', 'none'] });
+      reopen();
+      expect(view.changeFilter.value).toEqual([]);
+      view.selectRepo(tabOf(APP));
+      expect(view.changeFilter.value).toEqual(['active', 'none']);
+      expect(listed()).toEqual([APP, B]);
+    });
+
+    it.each(['not json', '["archived"]', 'null', `{"${KEY}":"archived"}`, `{"${KEY}":["done"]}`])(
+      'reads every kind as off from a stored %s',
+      (value) => {
+        localStorage.setItem(CHANGES_KEY, value);
+        reopen();
+        state();
+        status(CHANGES);
+        expect(view.changeFilter.value).toEqual([]);
+        expect(listed()).toEqual([APP, B, C, D]);
+      },
+    );
+
+    it('takes every kind as off while the toggles are hidden, applying the stored ones again once shown', () => {
+      localStorage.setItem(CHANGES_KEY, JSON.stringify({ [KEY]: ['archived'] }));
+      reopen();
+      state();
+      status(CHANGES, false);
+      expect(view.changeFiltersShown.value).toBe(false);
+      expect(view.changeFilter.value).toEqual([]);
+      expect(listed()).toEqual([APP, B, C, D]);
+      status(CHANGES, true);
+      expect(view.changeFilter.value).toEqual(['archived']);
+      expect(listed()).toEqual([APP, C]);
+      status(CHANGES, false);
+      expect(listed()).toEqual([APP, B, C, D]);
+      expect(stored(CHANGES_KEY)).toEqual({ [KEY]: ['archived'] });
+    });
+
+    it('applies a kind and reports the failure when the browser refuses to store it', () => {
+      const memory = new MemoryStorage();
+      vi.stubGlobal('localStorage', {
+        getItem: (key: string) => memory.getItem(key),
+        removeItem: (key: string) => {
+          memory.removeItem(key);
+        },
+        setItem: (key: string, value: string) => {
+          if (key === CHANGES_KEY) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+          memory.setItem(key, value);
+        },
+      });
+      reopen();
+      state();
+      status(CHANGES);
+      view.setChangeFilter('archived', true);
+      expect(view.changeFilter.value).toEqual(['archived']);
+      expect(listed()).toEqual([APP, C]);
+      expect(view.notice.value).toBe("Saving the page's settings failed: The quota has been exceeded.");
+    });
+
+    it('keeps the default selection when a kind is turned on', () => {
+      state();
+      status(CHANGES);
+      expect(view.worktree.value).toEqual({ host: 0, path: APP });
+      view.setChangeFilter('archived', true);
+      expect(view.worktree.value).toEqual({ host: 0, path: APP });
+      expect(listed()).toEqual([APP, C]);
+    });
+
+    it('does not release the held default selection', () => {
+      state();
+      status(CHANGES);
+      view.setFilter('open', true);
+      expect(view.worktree.value).toEqual({ host: 0, path: APP });
+      client.store.apply(0, { t: 'termCreated', req: null, term: terminal(1, C) });
+      expect(view.worktree.value).toEqual({ host: 0, path: APP });
+      view.setChangeFilter('archived', true);
+      view.setChangeFilter('archived', false);
+      expect(view.worktree.value).toEqual({ host: 0, path: APP });
+      view.setFilter('checked', false);
+      expect(view.worktree.value).toEqual({ host: 0, path: C });
+    });
+
+    it('plays no part in the default at first show', () => {
+      localStorage.setItem(CHANGES_KEY, JSON.stringify({ [KEY]: ['archived'] }));
+      reopen();
+      state();
+      status(CHANGES);
+      expect(view.worktree.value).toEqual({ host: 0, path: APP });
+      expect(listed()).toEqual([APP, C]);
+    });
+
+    it('steps through the filtered list with Alt+Up and Alt+Down', () => {
+      const press = (code: 'ArrowUp' | 'ArrowDown'): boolean => view.handleKey(new TestKey(code, code, { altKey: true }), false);
+      state();
+      status([change(B, 'active'), change(C, 'archived'), change(D, 'active')]);
+      view.setChangeFilter('active', true);
+      press('ArrowDown');
+      expect(view.worktree.value).toEqual({ host: 0, path: B });
+      press('ArrowDown');
+      expect(view.worktree.value).toEqual({ host: 0, path: D });
+      press('ArrowDown');
+      expect(view.worktree.value).toEqual({ host: 0, path: D });
+      press('ArrowUp');
+      expect(view.worktree.value).toEqual({ host: 0, path: B });
+      press('ArrowUp');
+      expect(view.worktree.value).toEqual({ host: 0, path: B });
+    });
+
+    describe('in a tab with one clone using OpenSpec and one not', () => {
+      const ORIGIN = 'github.com/acme/app';
+      const SRV = '/srv/app';
+      const FIX = '/srv/app.w/fix';
+      const DETACHED = '/srv/app.w/detached';
+      const GONE = '/srv/app.w/gone';
+
+      beforeEach(() => {
+        client.store.hosts.value = [
+          { ...host(0, [APP]), name: 'laptop' },
+          { ...host(1, [SRV]), name: 'box' },
+        ];
+        client.store.apply(0, {
+          t: 'repoState',
+          repo: APP,
+          origin: ORIGIN,
+          worktrees: [worktree(APP, true), worktree(B, false)],
+          terminals: [],
+          checked: [],
+          layouts: [],
+        });
+        client.store.apply(1, {
+          t: 'repoState',
+          repo: SRV,
+          origin: ORIGIN,
+          worktrees: [worktree(SRV, true), worktree(FIX, false), { ...worktree(DETACHED, false), branch: null, detached: true }],
+          terminals: [terminal(1, GONE)],
+          checked: [],
+          layouts: [],
+        });
+        status([change(B, 'active')], true, APP, 0);
+        status([], false, SRV, 1);
+      });
+
+      const rows = (): [number, string][] => view.listed.value.map((e) => [e.host, e.path]);
+
+      it('shows the toggles', () => {
+        expect(view.changeFiltersShown.value).toBe(true);
+      });
+
+      it('lists the other clone’s rows, and not this machine’s in-progress one, with "No icon" on', () => {
+        view.setChangeFilter('none', true);
+        expect(rows()).toEqual([
+          [0, APP],
+          [1, SRV],
+          [1, FIX],
+          [1, DETACHED],
+          [1, GONE],
+        ]);
+      });
+
+      it('lists this machine’s in-progress row and none of the other clone’s but the selected one with "In progress" on', () => {
+        view.selectWorktree({ host: 1, path: FIX });
+        view.setChangeFilter('active', true);
+        expect(rows()).toEqual([
+          [0, B],
+          [1, FIX],
+        ]);
       });
     });
   });

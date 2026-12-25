@@ -345,7 +345,10 @@ describe.skipIf(NO_USER_MANAGER !== null)(withUserManager('daemon memory log wit
     const term = await client.create(wt, { preset: 'tests', command: HOG, memory: SMALL });
     await client.waitFor('termExited', (m) => m.termId === term.termId && m.oom, { timeout: 20_000 });
     const line = await waitUntil(
-      () => linesOf(log()).map((l) => oomKillLine.safeParse(l)).find((r) => r.success)?.data,
+      () =>
+        linesOf(log())
+          .map((l) => oomKillLine.safeParse(l))
+          .find((r) => r.success)?.data,
       'an oom-kill line',
       10_000,
     );

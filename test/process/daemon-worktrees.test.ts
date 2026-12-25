@@ -1,9 +1,21 @@
-import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Worktree } from '../../src/protocol/index.js';
 import type { DaemonClient, EventOf } from '../support/daemon-client.js';
-import { addWorktree, DaemonHost, failingOrigin, fakeWorktrees, git, makeRepo, sleep } from '../support/daemon-host.js';
+import {
+  addWorktree,
+  alive,
+  DaemonHost,
+  failingOrigin,
+  fakeWorktrees,
+  git,
+  makeRepo,
+  sleep,
+  waitUntil,
+  type WtdProcess,
+} from '../support/daemon-host.js';
+import { bind, FakeDocker } from '../support/fake-docker.js';
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 30_000 });
 
@@ -12,13 +24,18 @@ const ANY_REQ: unknown = expect.any(Number);
 /** The issue's end-to-end budget for a worktree change to reach watchers. */
 const BUDGET_MS = 250;
 
+const DOCKER_HOST = 'unix:///nonexistent/wtd-test-docker.sock';
+
 let host: DaemonHost;
 let repo: string;
+let docker: FakeDocker;
+let daemon: WtdProcess;
 
 beforeEach(async () => {
   host = DaemonHost.create();
   repo = makeRepo(join(host.dir, 'repo'));
-  await host.start();
+  docker = new FakeDocker(join(host.dir, 'docker'));
+  daemon = await host.start({ ...docker.env, DOCKER_HOST });
 });
 
 afterEach(async () => {
@@ -700,5 +717,188 @@ describe('removeWorktree', () => {
     expect(await client.fails({ t: 'removeWorktree', worktree: join(host.dir, 'nope'), force: true })).toBe('unknown-worktree');
     expect(existsSync(repo)).toBe(true);
     expect(existsSync(wt)).toBe(true);
+  });
+
+  describe('container removal', () => {
+    const UNREACHABLE = 'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?';
+
+    /** Waits until none of `ids` runs any more. */
+    const removedAll = (ids: readonly string[]): Promise<true> =>
+      waitUntil(() => ids.every((id) => !docker.running().includes(id)), 'the containers to be removed', 10_000);
+
+    /** The daemon's standard error lines naming `worktree`. */
+    const logLines = (worktree: string): string[] => daemon.stderr.split('\n').filter((line) => line.includes(worktree));
+
+    it.each([
+      ['without force or terminals', false, null],
+      ['without force, with an exited terminal', false, 'exit 1'],
+      ['with force and a running terminal', true, 'exec sleep 60'],
+      ['with force and no terminals', true, null],
+    ])('removes the containers mounting the worktree or a directory inside it, %s, keeping the others', async (_name, force, command) => {
+      const wt = addWorktree(repo, join(host.dir, 'wt'), 'feat');
+      const other = addWorktree(repo, join(host.dir, 'other'), 'other');
+      const client = await host.client();
+      await client.watch(repo);
+      if (command !== null) {
+        const term = await client.create(wt, { command });
+        if (command === 'exit 1') await client.waitFor('termExited', (m) => m.termId === term.termId);
+      }
+      const mounting = docker.run([bind(wt)]);
+      const inside = docker.run([bind(join(wt, 'data'), '/data')]);
+      const ofOther = docker.run([bind(other)]);
+      const ofMain = docker.run([bind(repo)]);
+      expect(await client.request({ t: 'removeWorktree', worktree: wt, force })).toEqual(DONE);
+      await removedAll([mounting, inside]);
+      expect(docker.running()).toEqual([ofOther, ofMain]);
+      expect(docker.calls().every((c) => c.dockerHost === DOCKER_HOST)).toBe(true);
+    });
+
+    it('removes no container before a terminal ignoring SIGHUP has been reaped', async () => {
+      const wt = addWorktree(repo, join(host.dir, 'wt'), 'feat');
+      const client = await host.client();
+      await client.watch(repo);
+      const pidFile = join(host.dir, 'sh.pid');
+      await client.create(wt, { command: `trap '' HUP; echo $$ > '${pidFile}'; while :; do sleep 0.2; done` });
+      const shell = Number(await waitUntil(() => existsSync(pidFile) && readFileSync(pidFile, 'utf8').trim(), 'the shell pid'));
+      docker.watchPids([shell]);
+      const mounting = docker.run([bind(wt)]);
+      expect(await client.request({ t: 'removeWorktree', worktree: wt, force: true })).toEqual(DONE);
+      // Calls counted before the shell is seen alive were made while it was alive.
+      for (;;) {
+        const calls = docker.calls().length;
+        if (!alive(shell)) break;
+        expect(calls).toBe(0);
+        await sleep(20); // NOSONAR(S9382) — polling loop
+      }
+      await removedAll([mounting]);
+      expect(docker.calls().map((c) => c.unreaped)).toEqual(docker.calls().map(() => []));
+    });
+
+    it('answers busy for createTerm and removeWorktree until the container removal has ended', async () => {
+      const wt = addWorktree(repo, join(host.dir, 'wt'), 'feat');
+      const client = await host.client();
+      await client.watch(repo);
+      const mounting = docker.run([bind(wt)]);
+      docker.hold();
+      expect(await client.request({ t: 'removeWorktree', worktree: wt, force: true })).toEqual(DONE);
+      await waitUntil(() => docker.calls().length > 0, 'the container listing to start');
+      expect(await client.fails({ t: 'createTerm', worktree: wt, preset: 'shell', command: null, cols: 80, rows: 24, memory: {} })).toBe(
+        'busy',
+      );
+      expect(await client.fails({ t: 'removeWorktree', worktree: wt, force: true })).toBe('busy');
+      docker.release();
+      await removedAll([mounting]);
+    });
+
+    it('removes no container when the removal answers worktreeAtRisk', async () => {
+      const wt = addWorktree(repo, join(host.dir, 'wt'), 'feat');
+      commit(wt, 'a');
+      const mounting = docker.run([bind(wt)]);
+      expect(await remove(wt)).toMatchObject({ t: 'worktreeAtRisk', ahead: 1 });
+      await sleep(500);
+      expect(docker.calls()).toEqual([]);
+      expect(docker.running()).toEqual([mounting]);
+    });
+
+    it.each([
+      [
+        'is missing',
+        (): string => {
+          docker.uninstall();
+          return docker.program;
+        },
+      ],
+      [
+        'cannot reach the Docker daemon',
+        (): string => {
+          docker.behave({ fail: { ps: { code: 1, stderr: `${UNREACHABLE}\n` } } });
+          return UNREACHABLE;
+        },
+      ],
+      [
+        'fails to inspect',
+        (): string => {
+          docker.behave({ fail: { inspect: { code: 1, stderr: 'Error response from daemon: inspect broke\n' } } });
+          return 'inspect broke';
+        },
+      ],
+      [
+        'fails to remove',
+        (): string => {
+          docker.behave({ fail: { rm: { code: 1, stderr: 'Error response from daemon: removal of container is already in progress\n' } } });
+          return 'removal of container is already in progress';
+        },
+      ],
+    ])('answers done and logs one line naming the worktree and the reason when docker %s', async (_name, breakDocker) => {
+      const reason = breakDocker();
+      const wt = addWorktree(repo, join(host.dir, 'wt'), 'feat');
+      const client = await host.client();
+      await client.watch(repo);
+      const running = await client.create(wt, { command: 'exec sleep 60' });
+      docker.run([bind(wt)]);
+      const ofMain = docker.run([bind(repo)]);
+      const from = client.mark();
+      expect(await client.request({ t: 'removeWorktree', worktree: wt, force: true })).toEqual(DONE);
+      expect(existsSync(wt)).toBe(false);
+      await client.waitFor('termClosed', (m) => m.termId === running.termId, { from });
+      await waitUntil(() => logLines(wt).length > 0, 'the failure to be logged', 10_000);
+      await sleep(300);
+      expect(logLines(wt)).toEqual([expect.stringContaining(reason)]);
+      expect(docker.running()).toContain(ofMain);
+    });
+
+    it('logs no failure for a container gone before it is removed, and removes the rest', async () => {
+      const wt = addWorktree(repo, join(host.dir, 'wt'), 'feat');
+      const gone = docker.run([bind(wt)]);
+      const mounting = docker.run([bind(join(wt, 'sub'))]);
+      docker.behave({ goneBeforeRm: [gone] });
+      expect(await remove(wt, true)).toEqual(DONE);
+      await removedAll([mounting]);
+      await sleep(300);
+      expect(logLines(wt).filter((line) => line.includes('No such container'))).toEqual([]);
+    });
+
+    it('removes the containers of a worktree whose directory was already deleted', async () => {
+      const wt = addWorktree(repo, join(host.dir, 'wt'), 'feat');
+      rmSync(wt, { recursive: true });
+      const mounting = docker.run([bind(wt)]);
+      expect(await remove(wt, true)).toEqual(DONE);
+      await removedAll([mounting]);
+    });
+
+    it('removes the containers mounting the real path of a worktree listed through a symbolic link', async () => {
+      const real = join(host.dir, 'real');
+      mkdirSync(real);
+      const link = join(host.dir, 'link');
+      symlinkSync(real, link);
+      const wtReal = addWorktree(repo, join(real, 'wt'), 'feat');
+      const wtLink = join(link, 'wt');
+      writeFileSync(join(repo, '.git', 'worktrees', 'wt', 'gitdir'), `${join(wtLink, '.git')}\n`);
+      const client = await host.client();
+      expect(find((await client.watch(repo)).worktrees, wtLink)).toBeDefined();
+      const ofReal = docker.run([bind(wtReal)]);
+      const ofLink = docker.run([bind(join(wtLink, 'sub'))]);
+      expect(await client.request({ t: 'removeWorktree', worktree: wtLink, force: true })).toEqual(DONE);
+      expect(existsSync(wtReal)).toBe(false);
+      await removedAll([ofReal, ofLink]);
+    });
+
+    it('lets shutdown wait for a container removal still running', async () => {
+      const wt = addWorktree(repo, join(host.dir, 'wt'), 'feat');
+      const client = await host.client();
+      await client.watch(repo);
+      const mounting = docker.run([bind(wt)]);
+      docker.hold();
+      expect(await client.request({ t: 'removeWorktree', worktree: wt, force: true })).toEqual(DONE);
+      await waitUntil(() => docker.calls().length > 0, 'the container listing to start');
+      let exited = false;
+      void daemon.exited.then(() => (exited = true));
+      client.send({ t: 'shutdown' });
+      await sleep(500);
+      expect(exited).toBe(false);
+      docker.release();
+      expect(await daemon.exited).toEqual({ code: 0, signal: null });
+      expect(docker.running()).not.toContain(mounting);
+    });
   });
 });

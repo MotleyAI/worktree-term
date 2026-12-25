@@ -86,10 +86,10 @@ export const runBounded: Runner = (command, args, { cwd, timeoutMs, input, signa
     child.on('close', (code) => {
       if (child.pid === undefined || killedFor !== null) return;
       settle({
-          kind: 'exit',
-          code: code ?? -1,
-          stdout: Buffer.concat(stdout).toString('utf8'),
-          stderr: Buffer.concat(stderr).toString('utf8'),
-        });
+        kind: 'exit',
+        code: code ?? -1,
+        stdout: Buffer.concat(stdout).toString('utf8'),
+        stderr: Buffer.concat(stderr).toString('utf8'),
+      });
     });
   });

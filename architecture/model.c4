@@ -26,6 +26,7 @@ model {
       memory = component 'Memory'
       scopes = component 'Scopes'
       mounts = component 'Mounts'
+      containers = component 'Containers'
     }
 
     daemon = node 'Daemon' {
@@ -88,6 +89,7 @@ model {
     daemon.main -> daemon.state
     daemon.main -> platform.memory
     daemon.main -> platform.scopes
+    daemon.main -> platform.containers
     daemon.server -> daemon.worktrees
     daemon.server -> daemon.terminals
     daemon.server -> daemon.state

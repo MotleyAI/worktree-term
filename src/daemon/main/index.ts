@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { containerRoots, removeContainersMounting } from '../../platform/containers/index.js';
 import { UNIT_NAME, type HostPaths } from '../../platform/files/index.js';
 import {
   hostRoots,
@@ -209,6 +210,8 @@ export const runDaemon = async (run: DaemonRun): Promise<void> => {
           readOrigin,
           worktreeRisks,
           removeWorktree,
+          containerRoots,
+          removeContainers: (roots) => removeContainersMounting(roots),
           spawnTerminal: (spec, events) => TerminalProcess.spawn(spec, events, launcher),
         },
         version,
@@ -217,6 +220,9 @@ export const runDaemon = async (run: DaemonRun): Promise<void> => {
         env,
         shutdown: stop,
         report,
+        log: (line) => {
+          console.error(line);
+        },
       });
       listener.serve((socket) => {
         daemon.accept(socket);

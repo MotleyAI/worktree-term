@@ -20,6 +20,7 @@ flowchart TD
     platform__memory["Memory"]
     platform__scopes["Scopes"]
     platform__mounts["Mounts"]
+    platform__containers["Containers"]
   end
   subgraph daemon["Daemon"]
     daemon__worktrees["Worktrees"]
@@ -59,6 +60,7 @@ flowchart TD
   daemon__main --> daemon__state
   daemon__main --> platform__memory
   daemon__main --> platform__scopes
+  daemon__main --> platform__containers
   daemon__server --> daemon__worktrees
   daemon__server --> daemon__terminals
   daemon__server --> daemon__state
@@ -94,7 +96,7 @@ flowchart TD
   web__ui --> web__layout
   web__terminals --> web__client
   classDef leaf fill:none;
-  class protocol,platform__files,platform__dialer,platform__install,platform__memory,platform__scopes,platform__mounts,daemon__worktrees,daemon__terminals,daemon__state,daemon__prs,daemon__openspec,daemon__server,daemon__main,hub__server,hub__links,hub__config,hub__router,hub__main,cli,web__client,web__terminals,web__layout,web__ui,web__main leaf;
+  class protocol,platform__files,platform__dialer,platform__install,platform__memory,platform__scopes,platform__mounts,platform__containers,daemon__worktrees,daemon__terminals,daemon__state,daemon__prs,daemon__openspec,daemon__server,daemon__main,hub__server,hub__links,hub__config,hub__router,hub__main,cli,web__client,web__terminals,web__layout,web__ui,web__main leaf;
 ```
 <!-- /likec4:system -->
 
@@ -107,7 +109,7 @@ flowchart TD
 5. Input from outside the process is schema-parsed at the boundary; unparsed data never travels inward. [review]
 6. Errors are never swallowed: a catch rethrows, reports, or returns a typed failure. [review]
 7. Nothing listens beyond loopback or an owner-only unix socket. [review] [enforced: test:test/process/hub-server-http.test.ts]
-8. Every production change ships with tests in its tier: unit beside the code, `test/process`, `test/e2e`; `test/integration` holds only opt-in real-SSH tests. Mocks are typed against the real module. [review]
+8. Every production change ships with tests in its tier: unit beside the code, `test/process`, `test/e2e`; `test/integration` holds only opt-in tests against real external programs (≡ ssh, docker). Mocks are typed against the real module. [review]
 
 ## Rationale
 

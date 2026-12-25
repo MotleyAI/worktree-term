@@ -118,7 +118,10 @@ export interface ChangeStatuses {
   close: () => Promise<void>;
 }
 
-/** What the daemon composes: worktree watching and listing, discovery, pull request and change statuses, and terminals. */
+/** The ids of the removed containers, or why removing them failed. */
+export type ContainerRemoval = { readonly ok: true; readonly removed: readonly string[] } | { readonly ok: false; readonly reason: string };
+
+/** What the daemon composes: worktree watching and listing, discovery, pull request and change statuses, containers, and terminals. */
 export interface DaemonServices {
   prs: PrStatuses;
   changes: ChangeStatuses;
@@ -128,6 +131,10 @@ export interface DaemonServices {
   readOrigin: typeof readOrigin;
   worktreeRisks: typeof worktreeRisks;
   removeWorktree: typeof removeWorktree;
+  /** The paths whose bind-mounting containers a removal of the worktree at `path` removes. */
+  containerRoots: (path: string) => Promise<string[]>;
+  /** Removes the running containers bind-mounting any of `roots` or a path inside one. */
+  removeContainers: (roots: readonly string[]) => Promise<ContainerRemoval>;
   spawnTerminal: (spec: TerminalSpec, events: TerminalEvents) => Promise<TerminalProcess>;
 }
 
@@ -142,6 +149,8 @@ export interface DaemonOptions {
   shutdown: () => void;
   /** Reports an unexpected failure. */
   report: (error: unknown) => void;
+  /** Logs an expected failure as one line. */
+  log: (line: string) => void;
 }
 
 /** The daemon's protocol service: connections, repo watches, terminals and state, composed. */
@@ -163,6 +172,8 @@ export class Daemon {
   private readonly closed = new Map<number, ClosedTerminalView>();
   /** Terminals closed but not yet reaped. */
   private readonly reaping = new Set<Promise<void>>();
+  /** Worktree removals in progress, container removal included. */
+  private readonly removals = new Set<Promise<void>>();
   private stopping = false;
   private nextTermId = 1;
   private nextPeerId = 1;
@@ -186,17 +197,18 @@ export class Daemon {
 
   /**
    * Refuses further requests, stops pull request refreshes and change computations, lets terminal and watch
-   * starts in flight finish, closes every terminal and watch, waits until each terminal is reaped, every
-   * refresh and computation ended and state is written, then ends every connection.
+   * starts in flight finish, closes every terminal and watch, waits until every worktree removal ended, each
+   * terminal is reaped, every refresh and computation ended and state is written, then ends every connection.
    */
   async shutdown(): Promise<void> {
     this.stopping = true;
     const prsClosed = this.options.services.prs.close();
     const changesClosed = this.options.services.changes.close();
     await Promise.allSettled([...this.starting.values(), ...this.spawns]);
-    for (const term of this.terminals.values()) this.closeTerminal(term);
+    for (const term of this.terminals.values()) void this.closeTerminal(term);
     for (const entry of this.repos.values()) this.closeEntry(entry);
     this.repos.clear();
+    await Promise.allSettled([...this.removals]); // NOSONAR(S7747) — await-thenable only recognises promise arrays
     while (this.reaping.size > 0) await Promise.all(this.reaping); // NOSONAR(S9382) — re-checks for closes started meanwhile
     await prsClosed;
     await changesClosed;
@@ -326,8 +338,8 @@ export class Daemon {
         await this.setLayout(peer, m.worktree, m.layout);
         break;
       case 'removeWorktree':
-        if (!(await this.removeWorktree(peer, m))) return;
-        break;
+        await this.removeWorktree(peer, m);
+        return;
     }
     peer.send({ t: 'done', req: m.req });
   }
@@ -566,16 +578,16 @@ export class Daemon {
   }
 
   private async closeTerm(peer: Peer, termId: number): Promise<void> {
-    const failure = await this.retire([this.access(peer, termId)]);
+    const { failure } = await this.retire([this.access(peer, termId)]);
     if (failure !== null) throw new RequestError('internal', `terminal closed, but its layout could not be saved: ${failure.message}`);
   }
 
   /**
    * Closes `terms`, drops them from their worktrees' layouts, then sends `termClosed` for each. Resolves
-   * with a layout write failure, already reported, or null.
+   * with a layout write failure, already reported, or null, and the reaping of each term.
    */
-  private async retire(terms: readonly TermEntry[]): Promise<Error | null> {
-    for (const term of terms) this.closeTerminal(term);
+  private async retire(terms: readonly TermEntry[]): Promise<{ failure: Error | null; reaped: Promise<void>[] }> {
+    const reaped = terms.map((term) => this.closeTerminal(term));
     const worktrees = new Map(terms.map((t) => [t.worktree, t.repo]));
     const pruned = await Promise.allSettled([...worktrees].map(([worktree, repo]) => this.pruneLayoutOf(repo, worktree)));
     let failure: Error | null = null;
@@ -586,7 +598,7 @@ export class Daemon {
     }
     for (const term of terms) this.broadcast(term.repo, { t: 'termClosed', termId: term.termId });
     for (const repo of new Set(worktrees.values())) void this.prune(repo);
-    return failure;
+    return { failure, reaped };
   }
 
   /** Removes terminals that are no longer live from `worktree`'s layout. */
@@ -605,22 +617,51 @@ export class Daemon {
   }
 
   /**
-   * Removes a worktree and closes its terminals; without `force`, first answers `worktreeAtRisk` and keeps it
-   * when that would lose commits in neither base, uncommitted changes or running terminals. True when removed.
+   * Removes a worktree and closes its terminals, answers `done`, then removes the containers mounting it; without
+   * `force`, first answers `worktreeAtRisk` and keeps it when that would lose commits in neither base, uncommitted
+   * changes or running terminals.
    */
-  private async removeWorktree(peer: Peer, m: Extract<Correlated, { t: 'removeWorktree' }>): Promise<boolean> {
+  private async removeWorktree(peer: Peer, m: Extract<Correlated, { t: 'removeWorktree' }>): Promise<void> {
     if (this.removing.has(m.worktree)) throw new RequestError('busy', `${m.worktree} is being deleted`);
     this.removing.add(m.worktree);
-    try {
-      // Terminals still starting there count as running, and are closed with the rest.
-      await Promise.allSettled([...(this.spawnsIn.get(m.worktree) ?? [])]); // NOSONAR(S7747) — await-thenable only recognises promise arrays
-      return await this.removeWorktreeNow(peer, m);
-    } finally {
+    const removal = this.removeWorktreeAndContainers(peer, m).finally(() => {
       this.removing.delete(m.worktree);
+      this.removals.delete(removal);
+    });
+    this.removals.add(removal);
+    await removal;
+  }
+
+  private async removeWorktreeAndContainers(peer: Peer, m: Extract<Correlated, { t: 'removeWorktree' }>): Promise<void> {
+    // Terminals still starting there count as running, and are closed with the rest.
+    await Promise.allSettled([...(this.spawnsIn.get(m.worktree) ?? [])]); // NOSONAR(S7747) — await-thenable only recognises promise arrays
+    const removed = await this.removeWorktreeNow(peer, m);
+    if (removed === null) return;
+    peer.send({ t: 'done', req: m.req });
+    await Promise.allSettled(removed.reaped);
+    try {
+      const outcome = await this.options.services.removeContainers(removed.roots);
+      if (!outcome.ok) this.options.log(oneLine(`cannot remove the containers mounting ${m.worktree}: ${outcome.reason}`));
+    } catch (error) {
+      this.options.report(error);
     }
   }
 
-  private async removeWorktreeNow(peer: Peer, m: Extract<Correlated, { t: 'removeWorktree' }>): Promise<boolean> {
+  /** The container roots of the worktree at `path`; `path` alone, the failure reported, when they cannot be read. */
+  private async containerRootsOf(path: string): Promise<string[]> {
+    try {
+      return await this.options.services.containerRoots(path);
+    } catch (error) {
+      this.options.report(error);
+      return [path];
+    }
+  }
+
+  /** Null unless removed; else the container roots read before removing and the reaping of the terminals closed. */
+  private async removeWorktreeNow(
+    peer: Peer,
+    m: Extract<Correlated, { t: 'removeWorktree' }>,
+  ): Promise<{ roots: string[]; reaped: Promise<void>[] } | null> {
     const repo = this.repoOfWorktree(peer, m.worktree);
     const worktree = this.repos.get(repo)?.watch.worktrees.find((w) => w.path === m.worktree);
     if (worktree === undefined) throw new RequestError('unknown-worktree', `${m.worktree} is not a worktree of a watched repo`);
@@ -633,19 +674,20 @@ export class Daemon {
         .map((t) => t.termId);
       if (risks.ahead !== 0 || risks.changes > 0 || running.length > 0) {
         peer.send({ t: 'worktreeAtRisk', req: m.req, worktree: m.worktree, ...risks, running });
-        return false;
+        return null;
       }
     }
+    const roots = await this.containerRootsOf(m.worktree);
     await this.options.services.removeWorktree(repo, worktree, m.force);
     // A failed layout write is reported; the removed worktree's entry is pruned anyway.
     const terms = this.terminalsOf(repo).filter((t) => t.worktree === m.worktree);
-    if (terms.length > 0) await this.retire(terms);
-    else void this.prune(repo);
-    return true;
+    if (terms.length > 0) return { roots, reaped: (await this.retire(terms)).reaped };
+    void this.prune(repo);
+    return { roots, reaped: [] };
   }
 
-  /** Removes `term` and ends its process. */
-  private closeTerminal(term: TermEntry): void {
+  /** Removes `term` and ends its process; resolves once it is reaped. */
+  private closeTerminal(term: TermEntry): Promise<void> {
     this.terminals.delete(term.termId);
     this.closed.set(term.termId, { termId: term.termId, pid: term.process.pid, worktree: term.worktree, preset: term.preset });
     for (const oldest of this.closed.keys()) {
@@ -655,6 +697,7 @@ export class Daemon {
     const reaped = term.process.close().finally(() => this.reaping.delete(reaped));
     this.reaping.add(reaped);
     for (const peer of this.peers) if (peer.visible.has(term.termId)) this.showOnly(peer, [...peer.visible]);
+    return reaped;
   }
 
   private input(peer: Peer, termId: number, data: Uint8Array): void {
@@ -754,6 +797,9 @@ export class Daemon {
 const increment = (counts: Map<string, number>, key: string): void => {
   counts.set(key, (counts.get(key) ?? 0) + 1);
 };
+
+/** `text` with each run of control characters replaced by a space. */
+const oneLine = (text: string): string => text.replaceAll(/\p{Cc}+/gu, ' ');
 
 const decrement = (counts: Map<string, number>, key: string): void => {
   const left = (counts.get(key) ?? 1) - 1;

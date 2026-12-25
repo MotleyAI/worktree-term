@@ -15,6 +15,9 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+/** Long enough for a loaded shell to record its pids before the kill, which the tests wait on. */
+const SHORT_TIMEOUT_MS = 1500;
+
 /** Shell code that records its pid in `pid` and then sleeps for a minute in that same process. */
 const recordPidAndSleep = (pidFile: string): string => `echo $$ > '${pidFile}'; exec sleep 60`;
 
@@ -53,7 +56,7 @@ describe('runBounded', () => {
   it('kills a child that overruns its timeout', async () => {
     const pidFile = join(dir, 'pid');
     const started = Date.now();
-    const outcome = runBounded('sh', ['-c', recordPidAndSleep(pidFile)], { cwd: dir, timeoutMs: 300 });
+    const outcome = runBounded('sh', ['-c', recordPidAndSleep(pidFile)], { cwd: dir, timeoutMs: SHORT_TIMEOUT_MS });
     const pid = await pidIn(pidFile);
     expect(await outcome).toEqual({ kind: 'timeout' });
     expect(Date.now() - started).toBeLessThan(5000);
@@ -76,7 +79,7 @@ describe('runBounded', () => {
   ])('settles on timeout while a descendant holds its output open after the child %s', async (_name, script) => {
     const [pidFile, grandFile] = [join(dir, 'pid'), join(dir, 'grand')];
     const started = Date.now();
-    const outcome = runBounded('sh', ['-c', script.replace('{pid}', pidFile).replace('{grand}', grandFile)], { cwd: dir, timeoutMs: 300 });
+    const outcome = runBounded('sh', ['-c', script.replace('{pid}', pidFile).replace('{grand}', grandFile)], { cwd: dir, timeoutMs: SHORT_TIMEOUT_MS });
     const pid = await pidIn(pidFile);
     const grandchild = await pidIn(grandFile);
     try {

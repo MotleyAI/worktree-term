@@ -724,6 +724,60 @@ describe('View', () => {
     });
   });
 
+  describe('worktree order', () => {
+    const APP = '/r/app';
+    const OUTSIDE = '/r/app.worktrees/b';
+    const INSIDE = '/r/app/app.worktrees/a';
+    const OTHER = '/r/app.worktrees/c';
+    const press = (code: 'ArrowUp' | 'ArrowDown'): boolean => view.handleKey(new TestKey(code, code, { altKey: true }), false);
+    const on = (path: string, branch: string, main = false): Worktree => ({ ...worktree(path, main), branch });
+    /** Reports `/r/app` with `worktrees` in the daemon's order. */
+    const state = (worktrees: readonly Worktree[], checked: readonly string[] = []): void => {
+      client.store.hosts.value = [host(0, [APP])];
+      client.store.apply(0, {
+        t: 'repoState',
+        repo: APP,
+        origin: null,
+        worktrees: [...worktrees],
+        terminals: [],
+        checked: [...checked],
+        layouts: [],
+      });
+    };
+
+    it('selects the main worktree in a fresh tab, though its label sorts after another', () => {
+      state([on(OUTSIDE, 'aa-fix'), on(APP, 'zz-feature', true)]);
+      expect(view.worktree.value).toEqual({ host: 0, path: APP });
+    });
+
+    it('steps with Alt+Down and Alt+Up in label order, not the daemon’s', () => {
+      vi.stubGlobal('requestAnimationFrame', () => 0);
+      state([on(APP, 'main', true), on(OUTSIDE, 'egor/dev-2808'), on(INSIDE, 'egor/dev-2692')]);
+      view.selectWorktree({ host: 0, path: INSIDE });
+      press('ArrowDown');
+      expect(view.worktree.value).toEqual({ host: 0, path: OUTSIDE });
+      press('ArrowUp');
+      expect(view.worktree.value).toEqual({ host: 0, path: INSIDE });
+      press('ArrowUp');
+      expect(view.worktree.value).toEqual({ host: 0, path: APP });
+    });
+
+    it('steps through the filtered rows in label order', () => {
+      vi.stubGlobal('requestAnimationFrame', () => 0);
+      state(
+        [on(APP, 'main', true), on(OUTSIDE, 'egor/dev-2808'), on(OTHER, 'egor/dev-2700'), on(INSIDE, 'egor/dev-2692')],
+        [OUTSIDE, INSIDE],
+      );
+      view.setFilter('checked', true);
+      view.selectWorktree({ host: 0, path: INSIDE });
+      expect(view.listed.value.map((r) => r.path)).toEqual([INSIDE, OUTSIDE]);
+      press('ArrowDown');
+      expect(view.worktree.value).toEqual({ host: 0, path: OUTSIDE });
+      press('ArrowUp');
+      expect(view.worktree.value).toEqual({ host: 0, path: INSIDE });
+    });
+  });
+
   describe('change filters', () => {
     const APP = '/r/app';
     const B = '/r/app.w/b';

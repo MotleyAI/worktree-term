@@ -8,8 +8,8 @@
 
 ## 2. Implementation
 
-- [ ] 2.1 In src/web/ui/sidebar.ts, sort in `sidebarEntries`: main (non-bare) first, then listed worktrees by label, then gone worktrees by label; labels via one module-level `Intl.Collator('en', { numeric: true, caseFirst: 'lower' })`, ties by plain path comparison. Update the `sidebarEntries` and `groupRows` docstrings. Verify: all tests from section 1 pass.
+- [x] 2.1 In src/web/ui/sidebar.ts, sort in `sidebarEntries`: main (non-bare) first, then listed worktrees by label, then gone worktrees by label; labels via one module-level `Intl.Collator('en', { numeric: true, caseFirst: 'lower' })`, ties by plain path comparison. Update the `sidebarEntries` and `groupRows` docstrings. Verify: all tests from section 1 pass.
 
 ## 3. Gates
 
-- [ ] 3.1 Run the local test scope (`la-affected-tests --base main` plus the e2e specs touched) and the enforcement bundle (`la-arch-check`, LikeC4 validation, `trmv-typecheck`), plus `pnpm lint` and `tsc -b`. Verify: all green.
+- [x] 3.1 Run the local test scope (`la-affected-tests --base main` plus the e2e specs touched) and the enforcement bundle (`la-arch-check`, LikeC4 validation, `trmv-typecheck`), plus `pnpm lint` and `tsc -b`. Verify: all green.

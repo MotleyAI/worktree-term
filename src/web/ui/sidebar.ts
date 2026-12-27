@@ -106,7 +106,17 @@ export const parseSidebarWidth = (stored: string | null): number =>
 
 const directoryName = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 
-/** Listed worktrees in the daemon's order without bare ones, then vanished worktrees that still have terminals. */
+const LABEL_COLLATOR = new Intl.Collator('en', { numeric: true, caseFirst: 'lower' });
+
+/** Label order: natural collation, then plain path comparison. */
+const byLabel = (a: SidebarEntry, b: SidebarEntry): number => {
+  const labels = LABEL_COLLATOR.compare(a.label, b.label);
+  if (labels !== 0) return labels;
+  if (a.path === b.path) return 0;
+  return a.path < b.path ? -1 : 1;
+};
+
+/** The main worktree, then the other listed non-bare worktrees in label order, then vanished ones with terminals in label order. */
 export const sidebarEntries = (state: {
   worktrees: readonly Worktree[];
   terminals: readonly Terminal[];
@@ -114,22 +124,26 @@ export const sidebarEntries = (state: {
 }): SidebarEntry[] => {
   const checked = new Set(state.checked);
   const withTerminals = new Set(state.terminals.map((t) => t.worktree));
-  const entries: SidebarEntry[] = state.worktrees
-    .filter((w) => !w.bare)
-    .map((w) => ({
-      path: w.path,
-      label: worktreeLabel(w),
-      prunable: w.prunable,
-      gone: false,
-      checked: checked.has(w.path),
-      hasTerminals: withTerminals.has(w.path),
-    }));
+  const toEntry = (w: Worktree): SidebarEntry => ({
+    path: w.path,
+    label: worktreeLabel(w),
+    prunable: w.prunable,
+    gone: false,
+    checked: checked.has(w.path),
+    hasTerminals: withTerminals.has(w.path),
+  });
+  const shown = state.worktrees.filter((w) => !w.bare);
+  const main = shown.filter((w) => w.main).map(toEntry);
+  const others = shown
+    .filter((w) => !w.main)
+    .map(toEntry)
+    .sort(byLabel);
   const listed = new Set(state.worktrees.map((w) => w.path));
-  for (const path of withTerminals) {
-    if (listed.has(path)) continue;
-    entries.push({ path, label: directoryName(path), prunable: false, gone: true, checked: false, hasTerminals: true });
-  }
-  return entries;
+  const gone = [...withTerminals]
+    .filter((path) => !listed.has(path))
+    .map((path): SidebarEntry => ({ path, label: directoryName(path), prunable: false, gone: true, checked: false, hasTerminals: true }))
+    .sort(byLabel);
+  return [...main, ...others, ...gone];
 };
 
 /** Whether every switch that is on shows `entry`. */
@@ -164,7 +178,7 @@ export const rowKey = (row: RowId): string => `${String(row.host)}\n${row.path}`
 
 const sameRow = (a: RowId, b: RowId | null): boolean => b !== null && a.host === b.host && a.path === b.path;
 
-/** The rows of a group's members in member order, each member's entries as `sidebarEntries` lists them. */
+/** The rows of a group's members in member order, each member's entries in `sidebarEntries` order. */
 export const groupRows = (members: readonly { host: number; state: Parameters<typeof sidebarEntries>[0] }[]): SidebarRow[] =>
   members.flatMap(({ host, state }) => sidebarEntries(state).map((entry) => ({ ...entry, host })));
 

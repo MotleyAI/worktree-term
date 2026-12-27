@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ChangeStatus, HostEntry, Layout, Terminal, Worktree } from '../../protocol/index.js';
+import type { ChangeStatus, HostEntry, Layout, Preset, Terminal, Worktree } from '../../protocol/index.js';
 import { HubClient, RequestError } from '../client/index.js';
 import type { TerminalManager } from '../terminals/index.js';
 import type { PageFocus } from './focus.js';
@@ -1357,6 +1357,181 @@ describe('View', () => {
         [0, '/r/app'],
         [0, '/r/app-2'],
       ]);
+    });
+  });
+
+  describe('resuming a Claude session', () => {
+    const REPO = '/r/app';
+    const WT = '/r/app.w/feat';
+    const SRV = '/srv/app';
+    const SESSION = { worktree: WT, last: 1798369740000 };
+    const CLAUDE: Preset = { name: 'claude', command: 'claude --model opus', memory: { max: '4G' } };
+    const SHELL: Preset = { name: 'shell', command: null };
+
+    type Reply = Awaited<ReturnType<HubClient['request']>>;
+    interface Pending {
+      host: number;
+      body: Parameters<HubClient['request']>[1];
+      resolve: (reply: Reply) => void;
+      reject: (error: Error) => void;
+    }
+
+    let pending: Pending[];
+
+    const creates = (): Pending[] => pending.filter((p) => p.body.t === 'createTerm');
+
+    /** The hub delivering a daemon event of `hostIdx`, as the connection does. */
+    const deliver = (hostIdx: number, m: unknown): void => {
+      const receive: unknown = Reflect.get(client, 'message');
+      if (typeof receive !== 'function') throw new Error('no message handler');
+      Reflect.apply(receive, client, [{ t: 'host', host: hostIdx, m }]);
+    };
+
+    const stateOf = (hostIdx: number, repo: string, paths: readonly string[]): void => {
+      client.store.apply(hostIdx, {
+        t: 'repoState',
+        repo,
+        origin: null,
+        worktrees: paths.map((p, i) => worktree(p, i === 0)),
+        terminals: [],
+        checked: [],
+        layouts: [],
+      });
+    };
+
+    const flush = (): Promise<void> =>
+      new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+
+    const created = async (p: Pending | undefined, hostIdx: number, path: string, termId: number): Promise<void> => {
+      if (p === undefined) throw new Error('no createTerm was sent');
+      const term = terminal(termId, path);
+      client.store.apply(hostIdx, { t: 'termCreated', req: null, term });
+      p.resolve({ t: 'termCreated', req: 1, term });
+      await flush();
+    };
+
+    beforeEach(() => {
+      vi.stubGlobal('requestAnimationFrame', () => 0);
+      pending = [];
+      vi.spyOn(client, 'request').mockImplementation(
+        (hostIdx, body) =>
+          new Promise<Reply>((resolve, reject) => {
+            pending.push({ host: hostIdx, body, resolve, reject });
+          }),
+      );
+      client.store.hosts.value = [host(0, [REPO])];
+      client.store.presets.value = [SHELL, CLAUDE];
+      stateOf(0, REPO, [REPO, WT]);
+      deliver(0, { t: 'claudeSessions', repo: REPO, sessions: [SESSION] });
+      view.selectWorktree({ host: 0, path: REPO });
+    });
+
+    it('reaches the store through the connection', () => {
+      expect(client.store.repo(0, REPO)?.sessions).toEqual([SESSION]);
+    });
+
+    it('selects the row and sends createTerm for it, though another worktree was selected', () => {
+      view.resumeSession({ host: 0, path: WT });
+      expect(view.worktree.value).toEqual({ host: 0, path: WT });
+      expect(creates().map((p) => [p.host, p.body])).toEqual([
+        [
+          0,
+          {
+            t: 'createTerm',
+            worktree: WT,
+            preset: 'claude',
+            command: 'claude --model opus --continue',
+            cols: 80,
+            rows: 24,
+            memory: { max: '4G' },
+          },
+        ],
+      ]);
+    });
+
+    it('opens the created terminal as the worktree’s active tab', async () => {
+      view.resumeSession({ host: 0, path: WT });
+      await created(creates()[0], 0, WT, 7);
+      const layout = client.store.repo(0, REPO)?.layouts.get(WT);
+      expect(layout?.tabs[layout.active]?.root).toEqual({ term: 7 });
+      expect(pending.some((p) => p.body.t === 'setLayout' && p.body.worktree === WT)).toBe(true);
+    });
+
+    it('opens the terminal in the row it was asked for when the selection moved meanwhile', async () => {
+      view.resumeSession({ host: 0, path: WT });
+      view.selectWorktree({ host: 0, path: REPO });
+      await created(creates()[0], 0, WT, 7);
+      expect(
+        client.store
+          .repo(0, REPO)
+          ?.layouts.get(WT)
+          ?.tabs.map((t) => t.root),
+      ).toEqual([{ term: 7 }]);
+      expect(client.store.repo(0, REPO)?.layouts.get(REPO)).toBeUndefined();
+    });
+
+    it.each([
+      ['no claude preset', [SHELL]],
+      ['a claude preset without a command', [SHELL, { ...CLAUDE, command: null }]],
+    ])('sends claude --continue without memory limits with %s', (_name, presets) => {
+      client.store.presets.value = presets;
+      view.resumeSession({ host: 0, path: WT });
+      expect(creates().map((p) => p.body)).toEqual([
+        { t: 'createTerm', worktree: WT, preset: 'claude', command: 'claude --continue', cols: 80, rows: 24, memory: {} },
+      ]);
+    });
+
+    it('sends once however often it is activated before the reply', async () => {
+      for (let i = 0; i < 3; i++) view.resumeSession({ host: 0, path: WT });
+      expect(creates()).toHaveLength(1);
+      await created(creates()[0], 0, WT, 7);
+      client.store.apply(0, { t: 'termClosed', termId: 7 });
+      view.resumeSession({ host: 0, path: WT });
+      expect(creates()).toHaveLength(2);
+    });
+
+    it('shows a failure and sends again on the next activation', async () => {
+      view.resumeSession({ host: 0, path: WT });
+      creates()[0]?.reject(new RequestError('spawn-failed', 'no pty'));
+      await flush();
+      expect(view.notice.value).toBe('Creating a terminal failed: no pty');
+      view.resumeSession({ host: 0, path: WT });
+      expect(creates()).toHaveLength(2);
+    });
+
+    it('sends again once the host left connected while a request was pending', () => {
+      view.resumeSession({ host: 0, path: WT });
+      client.store.hosts.value = [{ ...host(0, [REPO]), status: 'connecting' }];
+      client.store.hosts.value = [host(0, [REPO])];
+      view.resumeSession({ host: 0, path: WT });
+      expect(creates()).toHaveLength(2);
+    });
+
+    it('guards each row on its own', () => {
+      deliver(0, { t: 'claudeSessions', repo: REPO, sessions: [SESSION, { worktree: REPO, last: 0 }] });
+      view.resumeSession({ host: 0, path: WT });
+      view.resumeSession({ host: 0, path: REPO });
+      expect(creates().map((p) => p.body.t === 'createTerm' && p.body.worktree)).toEqual([WT, REPO]);
+    });
+
+    it('sends createTerm to the row’s own host', async () => {
+      client.store.hosts.value = [host(0, [REPO]), host(1, [SRV])];
+      stateOf(1, SRV, [SRV]);
+      deliver(1, { t: 'claudeSessions', repo: SRV, sessions: [{ worktree: SRV, last: 0 }] });
+      const tab = view.tabs.value.find((t) => t.host === 1);
+      if (tab === undefined) throw new Error('no tab of host 1');
+      view.selectRepo(tab);
+      view.resumeSession({ host: 1, path: SRV });
+      expect(creates().map((p) => [p.host, p.body.t === 'createTerm' && p.body.worktree])).toEqual([[1, SRV]]);
+      await created(creates()[0], 1, SRV, 3);
+      expect(
+        client.store
+          .repo(1, SRV)
+          ?.layouts.get(SRV)
+          ?.tabs.map((t) => t.root),
+      ).toEqual([{ term: 3 }]);
     });
   });
 });

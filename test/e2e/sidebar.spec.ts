@@ -244,6 +244,20 @@ test.describe('worktree sidebar', () => {
     git(repo, 'worktree', 'add', '-q', '-b', 'late', added);
     await expect(page.locator(label(added))).toHaveText('late');
   });
+
+  test('a worktree switching branch moves to its new place in label order and stays selected', async ({ hub, page }) => {
+    const { repo, worktrees } = makeRepoWith(hub, 'app', ['aaa', 'mmm']);
+    const [aaa = '', mmm = ''] = worktrees;
+    hub.writeRepos([repo]);
+    await openUi(hub, page);
+    await selectWorktree(page, aaa);
+    expect(await listedWorktrees(page)).toEqual([repo, aaa, mmm]);
+
+    git(aaa, 'checkout', '-q', '-b', 'zzz');
+    await expect(page.locator(label(aaa))).toHaveText('zzz');
+    await expect.poll(() => listedWorktrees(page)).toEqual([repo, mmm, aaa]);
+    await expect(page.locator(worktreeEntry(aaa))).toHaveAttribute('aria-selected', 'true');
+  });
 });
 
 test.describe('checked filter', () => {

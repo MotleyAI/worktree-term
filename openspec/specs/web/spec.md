@@ -122,7 +122,7 @@ The page SHALL show one tab per repo group. Every repo a host lists SHALL belong
 - **THEN** the tabs are `b`, `a`, and the selected tab and its selected worktree are unchanged
 
 ### Requirement: Worktree sidebar
-The sidebar SHALL list the worktrees of every repo in the selected tab's group — this machine's repos first, then each remote host's in the hub's order, a host's repos in path order, each repo's worktrees in its daemon's order — without bare entries, each row identified by its host and path, each labelled with its branch, or `<directory name> @ <first 7 digits of head>` when detached, or the directory name when it has no head. On hover a worktree SHALL show its path, prefixed `<host>:` for a remote host's worktree, followed by one line `<preset> <id>: <status>` per terminal, or "no terminals", where the status is `waiting for input` (`state` `input`), `running` (`state` `working`), `done` (`state` `idle` and `unseen`), `idle` (`state` `idle`), `exited`, `exited with code <code>`, `killed: out of memory` (an `exit` whose `oom` is true) or `killed by <signal>`, the exit taking precedence. A prunable worktree SHALL be shown greyed and SHALL offer no new terminal. A worktree no longer listed that still has live terminals SHALL be listed after the others, marked as gone, without a checkbox, until its last terminal closes. Each listed worktree SHALL have a checkbox reflecting the daemon's checked state, and toggling it SHALL send `setChecked` to the worktree's host. A primary click anywhere in a worktree's row SHALL select it, except on its checkbox, which only toggles it; a right-click SHALL open the worktree menu without selecting. Enter or Space on a worktree's label SHALL select it. Worktree list changes SHALL show without user action.
+The sidebar SHALL list the worktrees of every repo in the selected tab's group — this machine's repos first, then each remote host's in the hub's order, a host's repos in path order, each repo's worktrees with its main worktree first and the others in label order — without bare entries, each row identified by its host and path, each labelled with its branch, or `<directory name> @ <first 7 digits of head>` when detached, or the directory name when it has no head. Label order SHALL compare runs of digits as numbers and letters ignoring case, put lowercase first when two labels differ only in case, and order equal labels by path. On hover a worktree SHALL show its path, prefixed `<host>:` for a remote host's worktree, followed by one line `<preset> <id>: <status>` per terminal, or "no terminals", where the status is `waiting for input` (`state` `input`), `running` (`state` `working`), `done` (`state` `idle` and `unseen`), `idle` (`state` `idle`), `exited`, `exited with code <code>`, `killed: out of memory` (an `exit` whose `oom` is true) or `killed by <signal>`, the exit taking precedence. A prunable worktree SHALL be shown greyed and SHALL offer no new terminal. A worktree no longer listed that still has live terminals SHALL be listed after the other worktrees of its repo, in label order, marked as gone, without a checkbox, until its last terminal closes. Each listed worktree SHALL have a checkbox reflecting the daemon's checked state, and toggling it SHALL send `setChecked` to the worktree's host. A primary click anywhere in a worktree's row SHALL select it, except on its checkbox, which only toggles it; a right-click SHALL open the worktree menu without selecting. Enter or Space on a worktree's label SHALL select it. Worktree list changes SHALL show without user action.
 
 #### Scenario: Labels
 - **WHEN** worktrees are on branch `feature/x`, detached at `0123456789…` in directory `wt2`, and bare
@@ -171,6 +171,50 @@ The sidebar SHALL list the worktrees of every repo in the selected tab's group �
 #### Scenario: Checkbox goes to the row's host
 - **WHEN** the user toggles the checkbox of a `box` row
 - **THEN** `setChecked` goes to `box` and only that row changes
+
+#### Scenario: Label order wherever the worktree is
+- **WHEN** a repo `/r/app` on `main` has worktrees `/r/app.worktrees/b` on `egor/dev-2808` and `/r/app/app.worktrees/a` on `egor/dev-2692`
+- **THEN** the sidebar lists `main`, `egor/dev-2692`, `egor/dev-2808`
+
+#### Scenario: Main worktree first
+- **WHEN** a repo's main worktree is on `zz-feature` and its other worktree is on `aa-fix`
+- **THEN** the sidebar lists `zz-feature`, `aa-fix`
+
+#### Scenario: Bare main entry
+- **WHEN** a repo's main entry is bare and its worktrees are on `zed` and `abc`
+- **THEN** the sidebar lists `abc`, `zed`, and no bare entry
+
+#### Scenario: Numbers compare as numbers
+- **WHEN** a repo's worktrees other than its main one are on `dev-1000` and `dev-999`
+- **THEN** the sidebar lists `dev-999` before `dev-1000`
+
+#### Scenario: Case ignored
+- **WHEN** a repo's worktrees other than its main one are on `beta`, `Alpha` and `alpha`
+- **THEN** the sidebar lists `alpha`, `Alpha`, `beta`
+
+#### Scenario: Equal labels by path
+- **WHEN** a repo's worktrees `/r/b/wt` and `/r/a/wt` are both detached at the same head
+- **THEN** the sidebar lists `/r/a/wt` before `/r/b/wt`
+
+#### Scenario: Gone worktrees last, in label order
+- **WHEN** a repo's listed worktrees are on `main` and `feat`, and its gone worktrees with live terminals are `/r/wt-b` and `/r/wt-a`
+- **THEN** the sidebar lists `main`, `feat`, `wt-a`, `wt-b`
+
+#### Scenario: Sorted within each clone
+- **WHEN** the selected tab holds this machine's `/r/app` with worktrees on `main`, `zed` and `feat`, and `box`'s `/srv/app` with worktrees on `main`, `fix` and `abc`
+- **THEN** the sidebar lists this machine's `main`, `feat`, `zed`, then `box`'s `main`, `abc`, `fix`
+
+#### Scenario: Branch switch moves the row
+- **WHEN** a repo on `main` has selected worktree on `aaa` and another on `mmm`, and the selected one switches to branch `zzz`
+- **THEN** the sidebar lists `main`, `mmm`, `zzz` without user action, and `zzz` stays selected
+
+#### Scenario: Fresh tab selects the main worktree
+- **WHEN** a tab without a stored selection holds one repo whose main worktree is on `zz-feature` and whose other worktree is on `aa-fix`
+- **THEN** the main worktree is selected
+
+#### Scenario: Alt+Down follows label order
+- **WHEN** the repo of "Label order wherever the worktree is" has `egor/dev-2692` selected and the user presses Alt+Down
+- **THEN** `egor/dev-2808` is selected
 
 ### Requirement: Worktree filters
 The sidebar header SHALL hold no title: its first control SHALL be the name search. The sidebar header SHALL offer, for the selected repo, two independent switches after the name search: "Starred", with the hover text "Show starred worktrees only", showing only checked worktrees; and directly after it "Open", with the hover text "Show only worktrees with open terminals", showing only worktrees that have at least one terminal in any state, an exited terminal that is still shown included. "Open" SHALL go by the presence of terminals, the condition under which a worktree row shows an attention mark or a hollow ring, not by the mark shown; a gone worktree SHALL count as having terminals. The sidebar SHALL list the worktrees shown by every switch that is on, narrowed by the change filters and the name search, and the selected worktree. Each repo SHALL keep its own setting for each switch, stored per browser across reloads; a repo without one SHALL have that switch off, and a "Starred" setting stored before "Open" existed SHALL keep applying. The list SHALL follow checked changes and terminals being created and closed, from any page, without user action. Selecting another repo SHALL show that repo's settings without animating the switches; only the user's toggling SHALL animate a switch. "Open"'s on colour SHALL differ from the star's colour and from every attention mark's colour. At the minimum sidebar width the name search, both switches and every change filter toggle shown SHALL lie wholly inside the sidebar and be usable; the header MAY wrap onto more rows.

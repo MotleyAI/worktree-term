@@ -89,7 +89,7 @@ describe('sidebarEntries', () => {
     ...fields,
   });
 
-  it('lists worktrees in the daemon’s order without bare entries', () => {
+  it('lists worktrees without bare entries', () => {
     const bare = worktree('/srv/repo.git', { bare: true, head: null });
     expect(sidebarEntries({ worktrees: [main, bare, feature, detached], terminals: [], checked: [] })).toEqual([
       entry(main),
@@ -168,6 +168,71 @@ describe('sidebarEntries', () => {
       checked: [],
     });
     expect(entries.map((e) => e.path).sort()).toEqual(['/x/a', '/x/b']);
+  });
+
+  describe('order', () => {
+    const labels = (worktrees: readonly Worktree[], terminals: readonly Terminal[] = []): string[] =>
+      sidebarEntries({ worktrees, terminals, checked: [] }).map((e) => e.label);
+    const paths = (worktrees: readonly Worktree[]): string[] =>
+      sidebarEntries({ worktrees, terminals: [], checked: [] }).map((e) => e.path);
+    const on = (path: string, branch: string): Worktree => worktree(path, { branch });
+    const appMain = worktree('/r/app', { branch: 'main', main: true });
+
+    it('orders by label wherever the worktree is on disk', () => {
+      const outside = on('/r/app.worktrees/b', 'egor/dev-2808');
+      const inside = on('/r/app/app.worktrees/a', 'egor/dev-2692');
+      expect(labels([appMain, outside, inside])).toEqual(['main', 'egor/dev-2692', 'egor/dev-2808']);
+    });
+
+    it('lists the main worktree first whatever its label and wherever the daemon lists it', () => {
+      const zz = worktree('/r/app', { branch: 'zz-feature', main: true });
+      const aa = on('/r/app.worktrees/aa', 'aa-fix');
+      expect(labels([zz, aa])).toEqual(['zz-feature', 'aa-fix']);
+      expect(labels([aa, zz])).toEqual(['zz-feature', 'aa-fix']);
+    });
+
+    it('orders a bare main entry’s worktrees purely by label', () => {
+      const bare = worktree('/srv/app.git', { bare: true, main: true, head: null });
+      expect(labels([bare, on('/srv/app.w/zed', 'zed'), on('/srv/app.w/abc', 'abc')])).toEqual(['abc', 'zed']);
+    });
+
+    it('compares runs of digits as numbers', () => {
+      expect(labels([appMain, on('/r/w/a', 'dev-1000'), on('/r/w/b', 'dev-999')])).toEqual(['main', 'dev-999', 'dev-1000']);
+    });
+
+    it('ignores case, putting lowercase first on a case tie', () => {
+      expect(labels([appMain, on('/r/w/a', 'beta'), on('/r/w/b', 'Alpha'), on('/r/w/c', 'alpha')])).toEqual([
+        'main',
+        'alpha',
+        'Alpha',
+        'beta',
+      ]);
+    });
+
+    it('orders equal labels by path', () => {
+      const b = worktree('/r/b/wt', { detached: true });
+      const a = worktree('/r/a/wt', { detached: true });
+      expect(paths([appMain, b, a])).toEqual([appMain.path, '/r/a/wt', '/r/b/wt']);
+    });
+
+    it('treats leading zeros as equal labels, ordered by path', () => {
+      expect(paths([appMain, on('/r/b', 'dev-07'), on('/r/a', 'dev-7')])).toEqual([appMain.path, '/r/a', '/r/b']);
+      expect(paths([appMain, on('/r/b', 'dev-7'), on('/r/a', 'dev-07')])).toEqual([appMain.path, '/r/a', '/r/b']);
+    });
+
+    it('puts a hyphen before a slash', () => {
+      expect(labels([appMain, on('/r/w/a', 'egor/x'), on('/r/w/b', 'egor-x')])).toEqual(['main', 'egor-x', 'egor/x']);
+    });
+
+    it('lists gone worktrees after the listed ones, in label order', () => {
+      const feat = on('/r/app.worktrees/feat', 'feat');
+      expect(labels([appMain, feat], [terminal(1, '/r/wt-b'), terminal(2, '/r/wt-a')])).toEqual(['main', 'feat', 'wt-a', 'wt-b']);
+    });
+
+    it('lists a gone worktree after a listed one whose label sorts later', () => {
+      const zed = on('/r/app.worktrees/zed', 'zed');
+      expect(labels([appMain, zed], [terminal(1, '/r/aaa')])).toEqual(['main', 'zed', 'aaa']);
+    });
   });
 });
 
@@ -335,6 +400,26 @@ describe('groupRows', () => {
       [1, SRV, false],
     ]);
   });
+
+  it('sorts each member’s worktrees within its own block', () => {
+    const state = (repo: string, branches: readonly string[]) => ({
+      worktrees: [worktree(repo, { branch: 'main', main: true }), ...branches.map((b) => worktree(`${repo}.w/${b}`, { branch: b }))],
+      terminals: [],
+      checked: [],
+    });
+    const rows = groupRows([
+      { host: 0, state: state('/r/app', ['zed', 'feat']) },
+      { host: 1, state: state(SRV, ['fix', 'abc']) },
+    ]);
+    expect(rows.map((r) => [r.host, r.label])).toEqual([
+      [0, 'main'],
+      [0, 'feat'],
+      [0, 'zed'],
+      [1, 'main'],
+      [1, 'abc'],
+      [1, 'fix'],
+    ]);
+  });
 });
 
 describe('visibleRows', () => {
@@ -470,6 +555,25 @@ describe('defaultRow', () => {
 
   it('selects nothing without rows', () => {
     expect(defaultRow([], NONE)).toBeNull();
+  });
+
+  it('selects the main worktree of sorted rows when its label sorts after another', () => {
+    const zz = worktree('/r/app', { branch: 'zz-feature', main: true });
+    const aa = worktree('/r/app.w/aa', { branch: 'aa-fix' });
+    expect(defaultRow(groupRows([{ host: 0, state: { worktrees: [aa, zz], terminals: [], checked: [] } }]), NONE)).toEqual({
+      host: 0,
+      path: zz.path,
+    });
+  });
+
+  it('selects the first label of sorted rows under a bare main entry', () => {
+    const bare = worktree('/srv/app.git', { bare: true, main: true, head: null });
+    const zed = worktree('/srv/app.w/zed', { branch: 'zed' });
+    const abc = worktree('/srv/app.w/abc', { branch: 'abc' });
+    expect(defaultRow(groupRows([{ host: 0, state: { worktrees: [bare, zed, abc], terminals: [], checked: [] } }]), NONE)).toEqual({
+      host: 0,
+      path: abc.path,
+    });
   });
 });
 

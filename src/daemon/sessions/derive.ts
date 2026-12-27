@@ -28,10 +28,32 @@ const pathsOf = async (path: string): Promise<string[]> => {
   }
 };
 
+/** The session log names directly in `dir`, or null when it does not exist. */
+const logsIn = async (dir: string): Promise<string[] | null> => {
+  try {
+    const entries = await readdir(dir, { withFileTypes: true });
+    return entries.filter((e) => e.isFile() && e.name.endsWith('.jsonl')).map((e) => e.name);
+  } catch (error) {
+    if (codeOf(error) === 'ENOENT' || codeOf(error) === 'ENOTDIR') return null;
+    throw error;
+  }
+};
+
 /** Derives worktrees' Claude sessions from the logs under `<configDir>/projects`. */
 export const createDerive = (configDir: string): Derive => {
   const reader = createLogReader();
   const projects = join(configDir, 'projects');
+
+  /** The newest counted log's time in `dir` (`logs` naming its logs), or null; null too once `signal` aborted. */
+  const newestIn = async (dir: string, logs: readonly string[], signal: AbortSignal): Promise<number | null> => {
+    let newest: number | null = null;
+    for (const name of logs) {
+      if (signal.aborted) return null;
+      const mtime = await reader.check(join(dir, name));
+      if (mtime !== null && (newest === null || mtime > newest)) newest = mtime;
+    }
+    return newest;
+  };
 
   return async (worktree, signal) => {
     let dir = '';
@@ -40,22 +62,14 @@ export const createDerive = (configDir: string): Derive => {
       let newest: number | null = null;
       for (const path of await pathsOf(worktree.path)) {
         dir = join(projects, projectDirName(path));
-        let entries;
-        try {
-          entries = await readdir(dir, { withFileTypes: true });
-        } catch (error) {
-          if (codeOf(error) === 'ENOENT' || codeOf(error) === 'ENOTDIR') continue;
-          throw error;
-        }
+        const logs = await logsIn(dir);
+        if (logs === null) continue;
         targets.push(dir);
-        const logs = entries.filter((e) => e.isFile() && e.name.endsWith('.jsonl')).map((e) => e.name);
         reader.keep(dir, new Set(logs));
-        for (const name of logs) {
-          if (signal.aborted) return { ok: false, error: 'aborted' };
-          const mtime = await reader.check(join(dir, name));
-          if (mtime !== null && (newest === null || mtime > newest)) newest = mtime;
-        }
+        const found = await newestIn(dir, logs, signal);
+        if (found !== null && (newest === null || found > newest)) newest = found;
       }
+      if (signal.aborted) return { ok: false, error: 'aborted' };
       const last = newest === null ? null : Math.floor(newest / MINUTE_MS) * MINUTE_MS;
       return { ok: true, last, targets };
     } catch (error) {

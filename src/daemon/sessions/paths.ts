@@ -6,7 +6,7 @@ const MAX_NAME = 200;
 /** Claude Code's 32-bit Java-style string hash over UTF-16 code units. */
 const hash = (text: string): number => {
   let h = 0;
-  for (let i = 0; i < text.length; i++) h = ((h << 5) - h + text.charCodeAt(i)) | 0;
+  for (let i = 0; i < text.length; i++) h = ((h << 5) - h + text.charCodeAt(i)) | 0; // NOSONAR(S7767,S7758) — 32-bit wrap over code units, as Claude Code
   return h;
 };
 

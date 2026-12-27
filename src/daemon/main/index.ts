@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { homedir } from 'node:os';
 import { containerRoots, removeContainersMounting } from '../../platform/containers/index.js';
 import { UNIT_NAME, type HostPaths } from '../../platform/files/index.js';
 import {
@@ -32,6 +33,7 @@ import {
 import { createChangeStatuses } from '../openspec/index.js';
 import { createPrs, githubFetcher, prIntervalMs, runBounded } from '../prs/index.js';
 import { bindSocket, Daemon } from '../server/index.js';
+import { createClaudeSessions } from '../sessions/index.js';
 import { StateStore } from '../state/index.js';
 import { TerminalProcess, type TerminalLauncher } from '../terminals/index.js';
 import { discoverRepos, listWorktrees, readOrigin, removeWorktree, watchWorktrees, worktreeRisks } from '../worktrees/index.js';
@@ -43,7 +45,7 @@ export interface DaemonRun {
   /** The package version announced in `hello`. */
   version: string;
   paths: HostPaths;
-  /** Environment of terminal processes; read for `WTD_MEMORY_SAMPLE_MS`, the memory log's base interval, and `WTD_PR_INTERVAL_MS`, the pull request refresh interval. */
+  /** Environment of terminal processes; read for `WTD_MEMORY_SAMPLE_MS`, the memory log's base interval, `WTD_PR_INTERVAL_MS`, the pull request refresh interval, and `CLAUDE_CONFIG_DIR`. */
   env: Readonly<Record<string, string | undefined>>;
 }
 
@@ -203,6 +205,13 @@ export const runDaemon = async (run: DaemonRun): Promise<void> => {
           }),
           changes: createChangeStatuses((line) => {
             console.error(line);
+          }),
+          sessions: createClaudeSessions({
+            env,
+            home: homedir(),
+            log: (line) => {
+              console.error(line);
+            },
           }),
           watchWorktrees,
           listWorktrees,

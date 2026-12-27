@@ -27,6 +27,7 @@ import {
   MAX_ROOTS,
   MAX_VISIBLE,
   memoryLimits,
+  minute,
   name,
   offset,
   origin,
@@ -101,6 +102,8 @@ export const changeStatus = z
   })
   .refine((c) => (c.tasks !== null) === (c.state === 'active'), { message: 'tasks are set exactly while active', path: ['tasks'] })
   .refine((c) => c.tasks === null || c.tasks.done <= c.tasks.total, { message: 'more tasks done than total', path: ['tasks'] });
+
+export const claudeSession = z.strictObject({ worktree: path, last: minute });
 
 const repos = z
   .array(z.strictObject({ path, origin: origin.nullable() }))
@@ -184,6 +187,13 @@ const daemonEvents = [
       .refine((changes) => distinct(changes.map((c) => c.worktree)), 'changes repeat a worktree'),
     openspec: z.boolean(),
   }),
+  message('claudeSessions', {
+    repo: path,
+    sessions: z
+      .array(claudeSession)
+      .max(MAX_ENTRIES)
+      .refine((sessions) => distinct(sessions.map((s) => s.worktree)), 'sessions repeat a worktree'),
+  }),
 ] as const;
 
 const hostEntry = z
@@ -259,6 +269,7 @@ export type HostEntry = z.infer<typeof hostEntry>;
 export type Terminal = z.infer<typeof terminal>;
 export type PrStatus = z.infer<typeof prStatus>;
 export type ChangeStatus = z.infer<typeof changeStatus>;
+export type ClaudeSession = z.infer<typeof claudeSession>;
 export type AttentionState = z.infer<typeof attentionState>;
 export type Preset = z.infer<typeof preset>;
 export type MemoryLimits = z.infer<typeof memoryLimits>;

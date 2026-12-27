@@ -111,6 +111,23 @@ describe('the cache', () => {
     expect(await reader.check(path)).toBeNull();
   });
 
+  it('reads a counted log again once it was forgotten', async () => {
+    const path = log(USER);
+    expect(await reader.check(path)).toBe(MTIME_MS);
+    overwrite(path, `${SUMMARY}${'x'.repeat(USER.length)}\n`);
+    reader.keep(dir, new Set(['other.jsonl']));
+    expect(await reader.check(path)).toBeNull();
+  });
+
+  it('keeps remembering the logs it is told to keep', async () => {
+    const path = log(USER);
+    expect(await reader.check(path)).toBe(MTIME_MS);
+    overwrite(path, `${SUMMARY}${'x'.repeat(USER.length)}\n`);
+    reader.keep(dir, new Set(['s1.jsonl']));
+    reader.keep(join(dir, 'elsewhere'), new Set());
+    expect(await reader.check(path)).not.toBeNull();
+  });
+
   it('keeps logs of different paths apart', async () => {
     const a = log(USER, 'a.jsonl');
     const b = log(SUMMARY, 'b.jsonl');

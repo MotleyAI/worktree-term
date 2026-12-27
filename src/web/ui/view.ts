@@ -32,6 +32,7 @@ import { terminalTakesFocus, type ClaimTrigger, type PageFocus } from './focus.j
 import { hostAction, Latest, offeredRepos, type HostAction } from './hosts.js';
 import { keymap, type Action } from './keymap.js';
 import { pickerValid, type PickerContext, type PickerOp, type PickerWorld } from './picker.js';
+import { resumeCommand } from './sessions.js';
 import { groupRemoval, orderedGroups, repoGroups, sentTabOrder, type GroupMember, type RepoGroup } from './groups.js';
 import {
   changeFilterOf,
@@ -504,6 +505,8 @@ export class View {
   private discoveredSinceConnect = false;
   /** The add-repo discovery whose answer the dialog shows. */
   private readonly discovery = new Latest();
+  /** Rows whose session resume awaits its `createTerm` reply, by `host:path`, with the host and a token of the request. */
+  private readonly resuming = new Map<string, { host: number; token: symbol }>();
 
   constructor(
     private readonly client: HubClient,
@@ -535,6 +538,9 @@ export class View {
     });
     effect(() => {
       this.discoverClones();
+    });
+    effect(() => {
+      this.forgetResumes();
     });
     manager.onFocus((host, termId) => {
       if (host === this.current.peek()?.host) this.focusPane(termId);
@@ -845,6 +851,39 @@ export class View {
     const worktree = this.path.value;
     if (tab === null || worktree === null || !this.canCreate.value) return;
     this.create({ host: tab.host, repo: tab.repo, worktree, op: { t: 'newTab' } }, preset);
+  }
+
+  /** Selects `row` and resumes its worktree's latest Claude session in a new active tab, once until the reply. */
+  resumeSession(row: RowId): void {
+    const key = `${String(row.host)}:${row.path}`;
+    if (this.resuming.has(key)) return;
+    if (this.client.store.hosts.peek().find((h) => h.idx === row.host)?.status !== 'connected') return;
+    const holder = this.memberStates.peek().find((m) => m.host === row.host && m.state.worktrees.some((w) => w.path === row.path));
+    if (holder === undefined) return;
+    const { repo } = holder.member;
+    this.selectWorktree(row);
+    const { command, memory } = resumeCommand(this.client.store.presets.peek());
+    const op: PickerOp = { t: 'newTab' };
+    const { cols, rows } = this.manager.sizeFor(this.newPaneBox(op));
+    const token = Symbol(key);
+    this.resuming.set(key, { host: row.host, token });
+    this.client
+      .request(row.host, { t: 'createTerm', worktree: row.path, preset: 'claude', command, cols, rows, memory })
+      .then((reply) => {
+        if (reply.t === 'termCreated') this.place(row.host, repo, row.path, op, reply.term.termId);
+      })
+      .catch((error: unknown) => {
+        this.notice.value = `Creating a terminal failed: ${message(error)}`;
+      })
+      .finally(() => {
+        if (this.resuming.get(key)?.token === token) this.resuming.delete(key);
+      });
+  }
+
+  /** Drops the pending resumes of hosts no longer connected, so activating a glyph again sends anew. */
+  private forgetResumes(): void {
+    const connected = new Set(this.client.store.hosts.value.filter((h) => h.status === 'connected').map((h) => h.idx));
+    for (const [key, { host }] of this.resuming) if (!connected.has(host)) this.resuming.delete(key);
   }
 
   /** Closes `termIds` of the selected repo, asking first when any of them is running. */

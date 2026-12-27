@@ -3,6 +3,7 @@ import {
   FLOW_HIGH,
   DAEMON_PROTOCOL_VERSION,
   type ChangeStatus,
+  type ClaudeSession,
   type Layout,
   type PrStatus,
   type Terminal,
@@ -54,6 +55,7 @@ interface RepoEntry {
   watch: WorktreeWatch;
   prs: PrWatch;
   changes: ChangeWatch;
+  sessions: SessionWatch;
   watchers: Set<Peer>;
 }
 
@@ -118,6 +120,20 @@ export interface ChangeStatuses {
   close: () => Promise<void>;
 }
 
+/** One repo's Claude session computations. */
+export interface SessionWatch {
+  update: (worktrees: readonly Worktree[]) => void;
+  close: () => void;
+}
+
+/** Resumable Claude sessions per repo, recomputed while watched. */
+export interface ClaudeSessions {
+  watch: (repo: string, worktrees: readonly Worktree[], changed: (sessions: ClaudeSession[]) => void) => SessionWatch;
+  /** The last list sent, or null before one. */
+  cached: (repo: string) => ClaudeSession[] | null;
+  close: () => Promise<void>;
+}
+
 /** The ids of the removed containers, or why removing them failed. */
 export type ContainerRemoval = { readonly ok: true; readonly removed: readonly string[] } | { readonly ok: false; readonly reason: string };
 
@@ -125,6 +141,7 @@ export type ContainerRemoval = { readonly ok: true; readonly removed: readonly s
 export interface DaemonServices {
   prs: PrStatuses;
   changes: ChangeStatuses;
+  sessions: ClaudeSessions;
   watchWorktrees: typeof watchWorktrees;
   listWorktrees: typeof listWorktrees;
   discoverRepos: typeof discoverRepos;
@@ -196,7 +213,7 @@ export class Daemon {
   }
 
   /**
-   * Refuses further requests, stops pull request refreshes and change computations, lets terminal and watch
+   * Refuses further requests, stops pull request refreshes and change and session computations, lets terminal and watch
    * starts in flight finish, closes every terminal and watch, waits until every worktree removal ended, each
    * terminal is reaped, every refresh and computation ended and state is written, then ends every connection.
    */
@@ -204,6 +221,7 @@ export class Daemon {
     this.stopping = true;
     const prsClosed = this.options.services.prs.close();
     const changesClosed = this.options.services.changes.close();
+    const sessionsClosed = this.options.services.sessions.close();
     await Promise.allSettled([...this.starting.values(), ...this.spawns]);
     for (const term of this.terminals.values()) void this.closeTerminal(term);
     for (const entry of this.repos.values()) this.closeEntry(entry);
@@ -212,6 +230,7 @@ export class Daemon {
     while (this.reaping.size > 0) await Promise.all(this.reaping); // NOSONAR(S9382) — re-checks for closes started meanwhile
     await prsClosed;
     await changesClosed;
+    await sessionsClosed;
     await this.options.store.flush();
     for (const peer of this.peers) peer.end();
   }
@@ -389,6 +408,8 @@ export class Daemon {
     if (prs !== null) peer.send({ t: 'prStatus', repo, prs });
     const changes = this.options.services.changes.cached(repo);
     if (changes !== null) peer.send({ t: 'changeStatus', repo, changes: changes.changes, openspec: changes.openspec });
+    const sessions = this.options.services.sessions.cached(repo);
+    if (sessions !== null) peer.send({ t: 'claudeSessions', repo, sessions });
   }
 
   /** The repo's shared watch, started once however many connections ask at the same time. */
@@ -409,6 +430,7 @@ export class Daemon {
           this.broadcast(repo, { t: 'worktreesChanged', repo, worktrees });
           this.repos.get(repo)?.prs.update(worktrees);
           this.repos.get(repo)?.changes.update(worktrees);
+          this.repos.get(repo)?.sessions.update(worktrees);
           void this.prune(repo);
         },
         failed: (error) => {
@@ -425,7 +447,10 @@ export class Daemon {
     const changes = this.options.services.changes.watch(repo, watch.worktrees, (statuses, openspec) => {
       this.broadcast(repo, { t: 'changeStatus', repo, changes: statuses, openspec });
     });
-    const entry: RepoEntry = { watch, prs, changes, watchers: new Set() };
+    const sessions = this.options.services.sessions.watch(repo, watch.worktrees, (list) => {
+      this.broadcast(repo, { t: 'claudeSessions', repo, sessions: list });
+    });
+    const entry: RepoEntry = { watch, prs, changes, sessions, watchers: new Set() };
     this.repos.set(repo, entry);
     void this.prune(repo);
     return entry;
@@ -441,6 +466,7 @@ export class Daemon {
     entry.watch.close();
     entry.prs.close();
     entry.changes.close();
+    entry.sessions.close();
   }
 
   private watchFailed(repo: string, error: Error): void {
@@ -452,6 +478,7 @@ export class Daemon {
     }
     this.repos.get(repo)?.prs.close();
     this.repos.get(repo)?.changes.close();
+    this.repos.get(repo)?.sessions.close();
     this.repos.delete(repo);
   }
 

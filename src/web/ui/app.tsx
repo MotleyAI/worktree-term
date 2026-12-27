@@ -1,6 +1,6 @@
 import type { JSX, TargetedDragEvent, TargetedKeyboardEvent } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import type { ChangeStatus, HostEntry, PrStatus, Preset, Terminal } from '../../protocol/index.js';
+import type { ChangeStatus, ClaudeSession, HostEntry, PrStatus, Preset, Terminal } from '../../protocol/index.js';
 import { repoKey, RequestError, type HubClient } from '../client/index.js';
 import { termsOf, type Divider } from '../layout/index.js';
 import { followArea, type TerminalManager } from '../terminals/index.js';
@@ -14,6 +14,7 @@ import { PR_GLYPHS, prHover, prIcon, rowPr } from './prs.js';
 import { dropPosition, pickerKey, presetFromForm } from './picker.js';
 import { droppedTabOrder, hostPath, type RepoGroup } from './groups.js';
 import { rowPill, type Pill } from './pills.js';
+import { rowSession, sessionHover } from './sessions.js';
 import { rowKey, SIDEBAR_WIDTH, type FilterSwitch, type SidebarRow } from './sidebar.js';
 import {
   hasPaneHeaders,
@@ -635,6 +636,32 @@ const ChangeIcon = ({ change }: { change: ChangeStatus }) => {
   );
 };
 
+/** Octicons (MIT) 16 px `comment` path: an outline speech bubble. */
+const SPEECH_BUBBLE =
+  'M1 2.75C1 1.784 1.784 1 2.75 1h10.5c.966 0 1.75.784 1.75 1.75v7.5A1.75 1.75 0 0 1 13.25 12H9.06l-2.573 2.573A1.458 1.458 0 0 1 4 13.543V12H2.75A1.75 1.75 0 0 1 1 10.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h2a.75.75 0 0 1 .75.75v2.19l2.72-2.72a.749.749 0 0 1 .53-.22h4.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z';
+
+/** A resumable Claude session's glyph in the mark/ring place; activating it resumes the session in a new tab. */
+const SessionGlyph = ({ row, session, view }: { row: SidebarRow; session: ClaudeSession; view: View }) => {
+  const hover = sessionHover(session.last);
+  return (
+    <button
+      type="button"
+      class="session-glyph"
+      data-testid="session-glyph"
+      title={hover}
+      aria-label={hover}
+      onClick={(event) => {
+        event.stopPropagation();
+        view.resumeSession({ host: row.host, path: row.path });
+      }}
+    >
+      <svg viewBox="0 0 16 16" width="10" height="10" fill="currentColor" aria-hidden="true">
+        <path d={SPEECH_BUBBLE} />
+      </svg>
+    </button>
+  );
+};
+
 /** The pill after a row's label: its host's colour, dimmed or in the error colour by the host's status. */
 const HostPill = ({ pill }: { pill: Pill }) => (
   <span
@@ -654,6 +681,7 @@ const WorktreeEntry = ({
   terminals,
   pr,
   change,
+  session,
   pill,
   view,
 }: {
@@ -664,6 +692,7 @@ const WorktreeEntry = ({
   terminals: Terminal[];
   pr: PrStatus | null;
   change: ChangeStatus | null;
+  session: ClaudeSession | null;
   pill: Pill | null;
   view: View;
 }) => (
@@ -706,8 +735,14 @@ const WorktreeEntry = ({
     {pill !== null && <HostPill pill={pill} />}
     {change !== null && <ChangeIcon change={change} />}
     {pr !== null && <PrIcon pr={pr} />}
-    <Mark of={aggregate(terminals, 'group')} />
-    <Ring terminals={terminals} />
+    {session === null ? (
+      <>
+        <Mark of={aggregate(terminals, 'group')} />
+        <Ring terminals={terminals} />
+      </>
+    ) : (
+      <SessionGlyph row={entry} session={session} view={view} />
+    )}
   </div>
 );
 
@@ -1788,7 +1823,7 @@ const ChangeFilters = ({ view }: { view: View }) => {
   );
 };
 
-/** Each row's hover path, terminals, pull request, change and pill, from the member of the selected tab holding it. */
+/** Each row's hover path, terminals, pull request, change, Claude session and pill, from the member of the selected tab holding it. */
 const rowDetails = (client: HubClient, view: View, row: SidebarRow) => {
   const members = view.memberStates.value;
   const holder = members.find(
@@ -1802,6 +1837,7 @@ const rowDetails = (client: HubClient, view: View, row: SidebarRow) => {
     terminals: (holder?.state.terminals ?? []).filter((t) => t.worktree === row.path),
     pr: row.gone ? null : rowPr(members, row),
     change: row.gone ? null : rowChange(members, row),
+    session: rowSession(members, row),
     pill: host === undefined || holder === undefined || tab === null ? null : rowPill(host, holder.member.repo, tab.members),
   };
 };

@@ -851,6 +851,21 @@ dialog.add-repo-dialog {
   border-radius: 50%;
 }
 
+.session-glyph {
+  display: inline-flex;
+  flex: none;
+  margin: 0 4px 0 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  color: var(--muted);
+}
+
+.session-glyph:hover:not(:disabled) {
+  background: transparent;
+  color: var(--text);
+}
+
 .mark-input {
   background: #e5c07b;
 }

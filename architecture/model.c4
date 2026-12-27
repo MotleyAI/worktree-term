@@ -39,6 +39,7 @@ model {
       state = component 'State'
       prs = component 'PRs'
       openspec = component 'OpenSpec'
+      sessions = component 'Sessions'
       server = component 'Server'
       main = component 'Main'
     }
@@ -95,6 +96,7 @@ model {
     daemon.server -> daemon.state
     daemon.main -> daemon.prs
     daemon.main -> daemon.openspec
+    daemon.main -> daemon.sessions
 
     hub -> protocol
     hub.server -> platform.files

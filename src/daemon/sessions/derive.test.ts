@@ -129,8 +129,8 @@ describe('createDerive', () => {
     log(link, 'listed.jsonl', USER, AT_11_09_42);
     log(real, 'real.jsonl', USER, AT_10_00_30);
     const derived = await derive(worktree(link), signal);
-    expect(derived.ok && derived.last).toBe(AT_11_09);
-    expect(derived.ok && [...derived.targets].sort()).toEqual([projectDir(link), projectDir(real)].sort());
+    expect(derived).toMatchObject({ ok: true, last: AT_11_09 });
+    expect(derived.ok ? [...derived.targets].sort() : null).toEqual([projectDir(link), projectDir(real)].sort());
   });
 
   it('derives a worktree whose directory is gone from its listed path', async () => {

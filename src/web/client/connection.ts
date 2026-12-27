@@ -530,6 +530,7 @@ export class HubClient {
       case 'worktreesChanged':
       case 'prStatus':
       case 'changeStatus':
+      case 'claudeSessions':
       case 'detached':
       case 'activity':
       case 'checkedChanged':

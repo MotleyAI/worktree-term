@@ -7,6 +7,8 @@ export const termId = z.int().min(1).max(U32_MAX);
 export const prNumber = z.int().min(1).max(U32_MAX);
 export const count = z.int().min(0).max(U32_MAX);
 export const offset = z.int().min(0).max(Number.MAX_SAFE_INTEGER);
+/** Milliseconds since the epoch, truncated to the minute. */
+export const minute = offset.multipleOf(60000);
 export const size = z.int().min(1).max(1000);
 export const hostIdx = z.int().min(0).max(65535);
 export const depth = z.int().min(1).max(6);

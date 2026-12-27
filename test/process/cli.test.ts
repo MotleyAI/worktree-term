@@ -40,7 +40,7 @@ describe('dist/wtd.mjs', () => {
   it('prints its version', () => {
     expect(wtd('--version')).toEqual({
       status: 0,
-      stdout: `wtd ${packageVersion()} (daemon protocol 15, browser protocol 20)\n`,
+      stdout: `wtd ${packageVersion()} (daemon protocol 16, browser protocol 21)\n`,
       stderr: '',
     });
   });

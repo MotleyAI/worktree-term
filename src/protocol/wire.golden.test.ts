@@ -312,6 +312,20 @@ const EDGE_CASES: readonly unknown[] = [
   { t: 'removeRepos', req: 1, members: [{ host: 0, repo: 'r/app' }] },
   { t: 'openEditor', req: 1, worktree: WT },
   { t: 'error', req: 1, code: 'not-a-worktree', message: 'x' },
+  { t: 'claudeSessions', repo: REPO, sessions: [{ worktree: WT, last: 1798369740001 }] },
+  { t: 'claudeSessions', repo: REPO, sessions: [{ worktree: WT, last: -60000 }] },
+  { t: 'claudeSessions', repo: REPO, sessions: [{ worktree: WT, last: '1798369740000' }] },
+  {
+    t: 'claudeSessions',
+    repo: REPO,
+    sessions: [
+      { worktree: WT, last: 0 },
+      { worktree: WT, last: 60000 },
+    ],
+  },
+  { t: 'claudeSessions', repo: REPO, sessions: [{ worktree: 'r/a', last: 0 }] },
+  { t: 'claudeSessions', repo: REPO, sessions: [{ worktree: WT }] },
+  { t: 'claudeSessions', repo: REPO, sessions: [{ worktree: WT, last: 0, id: 's1' }] },
 ];
 
 const allJson = [...new Set([...DIRECTIONS.flatMap((dir) => samples[dir].map((m) => raw(m))), ...EDGE_CASES.map((m) => raw(m))])];
@@ -419,8 +433,8 @@ describe('wire golden', () => {
     await expect(JSON.stringify(current, null, 2) + '\n').toMatchFileSnapshot('./wire.golden.json');
   });
 
-  it('is blessed for daemon protocol 15 and browser protocol 20', () => {
-    expect(previousSchema.parse(wireJson).protocolVersions).toEqual({ daemon: 15, browser: 20 });
+  it('is blessed for daemon protocol 16 and browser protocol 21', () => {
+    expect(previousSchema.parse(wireJson).protocolVersions).toEqual({ daemon: 16, browser: 21 });
   });
 
   it('records every sample as valid in its own direction', () => {

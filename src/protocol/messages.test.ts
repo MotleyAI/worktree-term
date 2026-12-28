@@ -14,6 +14,7 @@ import {
   activeChange,
   CODE,
   DIRECTIONS,
+  epochSession,
   featWorktree,
   hello,
   hosts,
@@ -24,6 +25,7 @@ import {
   openPr,
   ORIGIN,
   raw,
+  recentSession,
   REPO,
   samples,
   SHA1,
@@ -467,7 +469,9 @@ describe('value limits', () => {
     ['64-char preset name', 'clientToDaemon', create('p'.repeat(64), null), true],
     ['65-char preset name', 'clientToDaemon', create('p'.repeat(65), null), false],
     ['4096-char command', 'clientToDaemon', create('p', 'c'.repeat(4096)), true],
-    ['4097-char command', 'clientToDaemon', create('p', 'c'.repeat(4097)), false],
+    ['4096-char preset command with --continue', 'clientToDaemon', create('p', `${'c'.repeat(4096)} --continue`), true],
+    ['8192-char command', 'clientToDaemon', create('p', 'c'.repeat(8192)), true],
+    ['8193-char command', 'clientToDaemon', create('p', 'c'.repeat(8193)), false],
     ['4096-char branch', 'daemonToClient', withBranch('b'.repeat(4096)), true],
     ['4097-char branch', 'daemonToClient', withBranch('b'.repeat(4097)), false],
     ['32-char signal', 'daemonToClient', exited('S'.repeat(32)), true],
@@ -1572,6 +1576,69 @@ describe('change status', () => {
     ['tasks 2 of 2', message([{ ...activeChange, tasks: { done: 2, total: 2 } }]), true],
     ['two entries of one worktree', message([activeChange, { ...unpushedChange, worktree: activeChange.worktree }]), false],
     ['two worktrees with one id', message([activeChange, { ...unpushedChange, id: activeChange.id }]), true],
+    ['1024 entries', message(many(1024)), true],
+    ['1025 entries', message(many(1025)), false],
+  ];
+
+  it.each(bounded)('encodes and decodes %s alike: %s', (_name, value, ok) => {
+    expect(validAlike('daemonToClient', value)).toBe(ok);
+  });
+});
+
+describe('claude sessions', () => {
+  type SessionsMessage = Extract<MessageOf<'daemonToClient'>, { t: 'claudeSessions' }>;
+  type Session = SessionsMessage['sessions'][number];
+  const sessions = (list: unknown[]): unknown => ({ t: 'claudeSessions', repo: REPO, sessions: list });
+  const withSession = (fields: Record<string, unknown>): unknown => sessions([{ ...recentSession, ...fields }]);
+  const message = (list: Session[]): SessionsMessage => ({ t: 'claudeSessions', repo: REPO, sessions: list });
+  const many = (n: number): Session[] => paths(n).map((worktree) => ({ worktree, last: 0 }));
+
+  it('round-trips two entries and an empty list', () => {
+    for (const m of [message([recentSession, epochSession]), message([])]) {
+      expect(decodeMessage('daemonToClient', encodeMessage('daemonToClient', m))).toEqual(m);
+    }
+  });
+
+  it('round-trips inside the browser host envelope', () => {
+    const m: MessageOf<'hubToBrowser'> = { t: 'host', host: 1, m: message([recentSession]) };
+    expect(decodeMessage('hubToBrowser', encodeMessage('hubToBrowser', m))).toEqual(m);
+  });
+
+  it('is sent only by a daemon', () => {
+    expect(decodes('clientToDaemon', sessions([recentSession]))).toBe(false);
+    expect(decodes('browserToHub', { t: 'host', host: 0, m: sessions([recentSession]) })).toBe(false);
+  });
+
+  const cases: readonly (readonly [string, unknown, boolean])[] = [
+    ['last 0', withSession({ last: 0 }), true],
+    ['last a whole minute', withSession({ last: 1798369740000 }), true],
+    ['last the greatest safe whole minute', withSession({ last: Number.MAX_SAFE_INTEGER - (Number.MAX_SAFE_INTEGER % 60000) }), true],
+    ['last off the minute', withSession({ last: 1798369740001 }), false],
+    ['last -60000', withSession({ last: -60000 }), false],
+    ['last 1.5', withSession({ last: 1.5 }), false],
+    ['last 2^53', withSession({ last: 2 ** 53 }), false],
+    ['last a string', withSession({ last: '1798369740000' }), false],
+    ['last null', withSession({ last: null }), false],
+    ['relative worktree', withSession({ worktree: 'r/a' }), false],
+    ['without last', sessions([without(recentSession, 'last')]), false],
+    ['without worktree', sessions([without(recentSession, 'worktree')]), false],
+    ['an extra field', withSession({ id: 's1' }), false],
+    ['relative repo', { t: 'claudeSessions', repo: 'repo', sessions: [] }, false],
+    ['without sessions', { t: 'claudeSessions', repo: REPO }, false],
+    ['sessions null', { t: 'claudeSessions', repo: REPO, sessions: null }, false],
+  ];
+
+  it.each(cases)('decodes %s: %s', (_name, value, ok) => {
+    expect(decodes('daemonToClient', value)).toBe(ok);
+  });
+
+  const bounded: readonly (readonly [string, SessionsMessage, boolean])[] = [
+    ['off the minute', message([{ ...recentSession, last: 1798369740001 }]), false],
+    ['negative', message([{ ...recentSession, last: -60000 }]), false],
+    ['fractional', message([{ ...recentSession, last: 1.5 }]), false],
+    ['2^53', message([{ ...recentSession, last: 2 ** 53 }]), false],
+    ['two entries of one worktree', message([recentSession, { ...epochSession, worktree: recentSession.worktree }]), false],
+    ['two worktrees at one time', message([recentSession, { ...epochSession, last: recentSession.last }]), true],
     ['1024 entries', message(many(1024)), true],
     ['1025 entries', message(many(1025)), false],
   ];

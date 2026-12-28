@@ -128,6 +128,8 @@ export const TID = {
   prBadge: 'pr-badge',
   /** OpenSpec change icon in a worktree entry whose worktree has a change entry, the element directly before its `prIcon`, else directly before its mark or ring, absent (taking no space) otherwise: not a link, a primary click on it selects its worktree; `data-state` = active|uncommitted|unpushed|archived|conflict; `data-glyph` = tasklist|archive|alert; its computed `color` is the glyph's colour; `title` and `aria-label` = the hover line. */
   changeIcon: 'change-icon',
+  /** Claude session glyph in a worktree entry that is neither gone nor prunable, has no terminals and has a resumable session, in the mark/ring place, directly after its `prIcon` or `changeIcon`, absent otherwise: a `<button>` holding an SVG, its computed `color` = `--muted`; `title` and `aria-label` = its hover text; clicking it or Enter/Space on it resumes the session in a new active tab. */
+  sessionGlyph: 'session-glyph',
   /** Pane frame of the shown tab, placed over its terminal; `data-term`, `data-focused="true"` on the focused pane. */
   pane: 'pane',
   /** Close button in the header of a pane of a split (a lone pane has no header); closes its terminal, confirming first when it is running. */

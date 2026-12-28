@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ChangeStatus, HostEntry, Layout, PrStatus, Preset, Terminal, Worktree } from '../../protocol/index.js';
+import type { ChangeStatus, ClaudeSession, HostEntry, Layout, PrStatus, Preset, Terminal, Worktree } from '../../protocol/index.js';
 import { HubStore, repoKey } from './store.js';
 
 const REPO = '/r/app';
@@ -512,6 +512,85 @@ describe('HubStore change statuses', () => {
       store.apply(0, repoState());
       expect(store.repo(0, REPO)?.openspec).toBe(false);
     });
+  });
+});
+
+describe('HubStore Claude sessions', () => {
+  const SESSION: ClaudeSession = { worktree: WT, last: 1798369740000 };
+  const claudeSessions = (sessions: ClaudeSession[], repo = REPO) => ({ t: 'claudeSessions', repo, sessions }) as const;
+  const repoState = () => ({
+    t: 'repoState' as const,
+    repo: REPO,
+    origin: null,
+    worktrees: [worktree(REPO), worktree(WT)],
+    terminals: [],
+    checked: [],
+    layouts: [],
+  });
+
+  it('has none before a claudeSessions', () => {
+    expect(watched().repo(0, REPO)?.sessions).toEqual([]);
+  });
+
+  it('keeps the latest claudeSessions of a repo', () => {
+    const store = watched();
+    store.apply(0, claudeSessions([SESSION]));
+    expect(store.repo(0, REPO)?.sessions).toEqual([SESSION]);
+    store.apply(0, claudeSessions([{ ...SESSION, last: SESSION.last + 60_000 }]));
+    expect(store.repo(0, REPO)?.sessions).toEqual([{ ...SESSION, last: SESSION.last + 60_000 }]);
+    store.apply(0, claudeSessions([]));
+    expect(store.repo(0, REPO)?.sessions).toEqual([]);
+  });
+
+  it('keeps sessions through worktree, terminal, pull request and change events and resets them on repoState', () => {
+    const store = watched();
+    store.apply(0, claudeSessions([SESSION]));
+    store.apply(0, { t: 'worktreesChanged', repo: REPO, worktrees: [worktree(REPO), worktree(WT)] });
+    store.apply(0, { t: 'prStatus', repo: REPO, prs: [] });
+    store.apply(0, { t: 'changeStatus', repo: REPO, changes: [], openspec: false });
+    store.apply(0, { t: 'termCreated', req: null, term: terminal(5) });
+    expect(store.repo(0, REPO)?.sessions).toEqual([SESSION]);
+    store.apply(0, repoState());
+    expect(store.repo(0, REPO)?.sessions).toEqual([]);
+  });
+
+  it('keeps the other statuses through a claudeSessions', () => {
+    const store = watched();
+    const change: ChangeStatus = { worktree: WT, id: 'dev-1-foo', state: 'active', tasks: { done: 1, total: 2 } };
+    store.apply(0, { t: 'changeStatus', repo: REPO, changes: [change], openspec: true });
+    store.apply(0, claudeSessions([SESSION]));
+    expect(store.repo(0, REPO)?.changes).toEqual([change]);
+    expect(store.repo(0, REPO)?.openspec).toBe(true);
+  });
+
+  it('keeps sessions per host', () => {
+    const store = watched();
+    store.apply(1, repoState());
+    store.apply(1, claudeSessions([SESSION]));
+    expect(store.repo(0, REPO)?.sessions).toEqual([]);
+    expect(store.repo(1, REPO)?.sessions).toEqual([SESSION]);
+  });
+
+  it('ignores a claudeSessions for a repo it does not hold', () => {
+    const store = watched();
+    store.apply(0, claudeSessions([SESSION], '/r/other'));
+    store.apply(1, claudeSessions([SESSION]));
+    expect(store.repo(0, '/r/other')).toBeNull();
+    expect(store.repo(1, REPO)).toBeNull();
+  });
+
+  it('forgets sessions with a dropped repo or a cleared host', () => {
+    const store = watched();
+    store.apply(0, claudeSessions([SESSION]));
+    store.dropRepo(0, REPO);
+    store.apply(0, claudeSessions([SESSION]));
+    expect(store.repo(0, REPO)).toBeNull();
+    store.apply(0, repoState());
+    expect(store.repo(0, REPO)?.sessions).toEqual([]);
+    store.apply(0, claudeSessions([SESSION]));
+    store.clearHost(0);
+    store.apply(0, claudeSessions([SESSION]));
+    expect(store.repo(0, REPO)).toBeNull();
   });
 });
 

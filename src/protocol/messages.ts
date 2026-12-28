@@ -27,6 +27,7 @@ import {
   MAX_ROOTS,
   MAX_VISIBLE,
   memoryLimits,
+  minute,
   name,
   offset,
   origin,
@@ -46,6 +47,7 @@ import {
   signal,
   size,
   tabOrder,
+  termCommand,
   termId,
   version,
 } from './values.js';
@@ -102,6 +104,8 @@ export const changeStatus = z
   .refine((c) => (c.tasks !== null) === (c.state === 'active'), { message: 'tasks are set exactly while active', path: ['tasks'] })
   .refine((c) => c.tasks === null || c.tasks.done <= c.tasks.total, { message: 'more tasks done than total', path: ['tasks'] });
 
+export const claudeSession = z.strictObject({ worktree: path, last: minute });
+
 const repos = z
   .array(z.strictObject({ path, origin: origin.nullable() }))
   .max(MAX_DISCOVERED)
@@ -119,7 +123,7 @@ const daemonRequests = [
   message('watchRepo', { req, repo: path }),
   message('unwatchRepo', { req, repo: path }),
   message('discoverRepos', { req, roots: z.array(root).min(1).max(MAX_ROOTS), depth }),
-  message('createTerm', { req, worktree: path, preset: name, command: longText, cols: size, rows: size, memory: memoryLimits }),
+  message('createTerm', { req, worktree: path, preset: name, command: termCommand, cols: size, rows: size, memory: memoryLimits }),
   message('attach', { req, termId }),
   message('detach', { req, termId }),
   message('resize', { termId, cols: size, rows: size }),
@@ -183,6 +187,13 @@ const daemonEvents = [
       .max(MAX_ENTRIES)
       .refine((changes) => distinct(changes.map((c) => c.worktree)), 'changes repeat a worktree'),
     openspec: z.boolean(),
+  }),
+  message('claudeSessions', {
+    repo: path,
+    sessions: z
+      .array(claudeSession)
+      .max(MAX_ENTRIES)
+      .refine((sessions) => distinct(sessions.map((s) => s.worktree)), 'sessions repeat a worktree'),
   }),
 ] as const;
 
@@ -259,6 +270,7 @@ export type HostEntry = z.infer<typeof hostEntry>;
 export type Terminal = z.infer<typeof terminal>;
 export type PrStatus = z.infer<typeof prStatus>;
 export type ChangeStatus = z.infer<typeof changeStatus>;
+export type ClaudeSession = z.infer<typeof claudeSession>;
 export type AttentionState = z.infer<typeof attentionState>;
 export type Preset = z.infer<typeof preset>;
 export type MemoryLimits = z.infer<typeof memoryLimits>;

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DaemonClient } from '../../../test/support/daemon-client.js';
 import { sleep } from '../../../test/support/daemon-host.js';
 import { writeFileAtomic } from '../../platform/files/index.js';
-import type { ChangeStatus, Layout, PrStatus, Worktree } from '../../protocol/index.js';
+import type { ChangeStatus, ClaudeSession, Layout, PrStatus, Worktree } from '../../protocol/index.js';
 import { StateStore } from '../state/index.js';
 import { SpawnError, TerminalProcess, type TerminalEvents, type TerminalLauncher, type TerminalSpec } from '../terminals/index.js';
 import { NotARepoError, type WorktreeHandlers, type WorktreeRisks, type WorktreeWatch } from '../worktrees/index.js';
@@ -45,6 +45,14 @@ interface FakeChangeWatch {
   repo: string;
   worktrees: readonly Worktree[];
   changed: (changes: ChangeStatus[], openspec: boolean) => void;
+  updates: (readonly Worktree[])[];
+  closed: boolean;
+}
+
+interface FakeSessionWatch {
+  repo: string;
+  worktrees: readonly Worktree[];
+  changed: (sessions: ClaudeSession[]) => void;
   updates: (readonly Worktree[])[];
   closed: boolean;
 }
@@ -97,6 +105,12 @@ let changeCache: Map<string, { changes: ChangeStatus[]; openspec: boolean }>;
 /** What closing change statuses waits for. */
 let changesClosed: Promise<void>;
 let changesCloses: number;
+let sessionWatches: FakeSessionWatch[];
+/** Claude sessions the fake keeps per repo. */
+let sessionCache: Map<string, ClaudeSession[]>;
+/** What closing Claude sessions waits for. */
+let sessionsClosed: Promise<void>;
+let sessionsCloses: number;
 /** What starting a repo watch and reading a repo's origin fail with, if anything. */
 let watchError: Error | null;
 let originError: Error | null;
@@ -127,6 +141,10 @@ beforeEach(async () => {
   changeCache = new Map();
   changesClosed = Promise.resolve();
   changesCloses = 0;
+  sessionWatches = [];
+  sessionCache = new Map();
+  sessionsClosed = Promise.resolve();
+  sessionsCloses = 0;
   watchError = null;
   originError = null;
   const changes: DaemonServices['changes'] = {
@@ -146,6 +164,25 @@ beforeEach(async () => {
     close: () => {
       changesCloses++;
       return changesClosed;
+    },
+  };
+  const sessions: DaemonServices['sessions'] = {
+    watch: (repo, list, changed) => {
+      const watch: FakeSessionWatch = { repo, worktrees: list, changed, updates: [], closed: false };
+      sessionWatches.push(watch);
+      return {
+        update: (next) => {
+          watch.updates.push(next);
+        },
+        close: () => {
+          watch.closed = true;
+        },
+      };
+    },
+    cached: (repo) => sessionCache.get(repo) ?? null,
+    close: () => {
+      sessionsCloses++;
+      return sessionsClosed;
     },
   };
   const prs: DaemonServices['prs'] = {
@@ -170,6 +207,7 @@ beforeEach(async () => {
   const services: DaemonServices = {
     prs,
     changes,
+    sessions,
     watchWorktrees: async (_repo, handlers) => {
       if (watchError !== null) throw watchError;
       watchHandlers.push(handlers);
@@ -1020,6 +1058,137 @@ describe('OpenSpec change status', () => {
     await vi.waitFor(() => {
       expect(changesCloses).toBe(1);
     });
+    await sleep(50);
+    expect(stopped).toBe(false);
+    release();
+    await stopping;
+    expect(stopped).toBe(true);
+  });
+});
+
+describe('Claude sessions', () => {
+  const SESSION: ClaudeSession = { worktree: WT, last: 1798369740000 };
+  const CHANGE: ChangeStatus = { worktree: WT, id: 'dev-1-feat', state: 'active', tasks: { done: 7, total: 9 } };
+  const PR: PrStatus = {
+    branch: 'feat',
+    number: 12,
+    url: 'https://github.com/acme/app/pull/12',
+    state: 'open',
+    checks: 'passing',
+    conflicts: false,
+    review: null,
+  };
+
+  it('starts one session watch with the repo watch, with its worktrees', async () => {
+    await (await connected()).watch(REPO);
+    await (await connected()).watch(REPO);
+    expect(sessionWatches.map((w) => [w.repo, w.worktrees])).toEqual([[REPO, worktrees]]);
+  });
+
+  it('sends a kept list after repoState and before done', async () => {
+    sessionCache.set(REPO, [SESSION]);
+    const client = await connected();
+    const from = client.mark();
+    await client.watch(REPO);
+    expect(client.messages.slice(from).map((m) => m.t)).toEqual(['repoState', 'claudeSessions', 'done']);
+    expect(await client.waitFor('claudeSessions', () => true, { from })).toEqual({ t: 'claudeSessions', repo: REPO, sessions: [SESSION] });
+  });
+
+  it('sends a kept list after the pull request and change statuses', async () => {
+    sessionCache.set(REPO, [SESSION]);
+    changeCache.set(REPO, { changes: [CHANGE], openspec: true });
+    prCache.set(REPO, [PR]);
+    const client = await connected();
+    const from = client.mark();
+    await client.watch(REPO);
+    const types = client.messages.slice(from).map((m) => m.t);
+    expect(types[0]).toBe('repoState');
+    expect(types.slice(-2)).toEqual(['claudeSessions', 'done']);
+    expect(types.indexOf('changeStatus')).toBeLessThan(types.indexOf('claudeSessions'));
+    expect([...types].sort()).toEqual(['changeStatus', 'claudeSessions', 'done', 'prStatus', 'repoState']);
+  });
+
+  it('sends a kept empty list too, and none when nothing is kept', async () => {
+    const client = await connected();
+    let from = client.mark();
+    await client.watch(REPO);
+    expect(client.messages.slice(from).map((m) => m.t)).toEqual(['repoState', 'done']);
+    sessionCache.set(REPO, []);
+    from = client.mark();
+    await client.watch(REPO);
+    expect(client.messages.slice(from).map((m) => m.t)).toEqual(['repoState', 'claudeSessions', 'done']);
+  });
+
+  it('answers a fresh watch without waiting, and sends the first list once it comes', async () => {
+    const client = await connected();
+    const from = client.mark();
+    await client.watch(REPO);
+    expect(client.messages.slice(from).map((m) => m.t)).toEqual(['repoState', 'done']);
+    sessionWatches[0]?.changed([SESSION]);
+    expect(await client.waitFor('claudeSessions', () => true, { from })).toEqual({ t: 'claudeSessions', repo: REPO, sessions: [SESSION] });
+  });
+
+  it('sends a changed list to every watcher of the repo', async () => {
+    const a = await connected();
+    const b = await connected();
+    await a.watch(REPO);
+    await b.watch(REPO);
+    const [fromA, fromB] = [a.mark(), b.mark()];
+    sessionWatches[0]?.changed([SESSION]);
+    for (const [client, from] of [
+      [a, fromA],
+      [b, fromB],
+    ] as const) {
+      expect(await client.waitFor('claudeSessions', () => true, { from })).toEqual({
+        t: 'claudeSessions',
+        repo: REPO,
+        sessions: [SESSION],
+      });
+    }
+  });
+
+  it('feeds every worktree change to the session watch', async () => {
+    await (await connected()).watch(REPO);
+    const next = worktrees.slice(0, 1);
+    watchHandlers[0]?.changed(next);
+    expect(sessionWatches[0]?.updates).toEqual([next]);
+  });
+
+  it('closes the session watch with the repo watch', async () => {
+    const client = await connected();
+    await client.watch(REPO);
+    await client.ok({ t: 'unwatchRepo', repo: REPO });
+    expect(sessionWatches[0]?.closed).toBe(true);
+  });
+
+  it('stops the session watch it started when reading the origin fails', async () => {
+    const client = await connected();
+    originError = Object.assign(new Error('EIO: i/o error'), { code: 'EIO' });
+    expect(await client.fails({ t: 'watchRepo', repo: REPO })).toBe('internal');
+    expect(sessionWatches[0]?.closed).toBe(true);
+  });
+
+  it('closes the session watch when watching the repo fails', async () => {
+    const client = await connected();
+    await client.watch(REPO);
+    const from = client.mark();
+    watchHandlers[0]?.failed(new Error('gone'));
+    await client.waitFor('error', () => true, { from });
+    expect(sessionWatches[0]?.closed).toBe(true);
+  });
+
+  it('closes the session watch on shutdown and waits until sessions closed', async () => {
+    await (await connected()).watch(REPO);
+    let release = (): void => undefined;
+    sessionsClosed = new Promise((resolve) => {
+      release = resolve;
+    });
+    let stopped = false;
+    const stopping = daemon.shutdown().then(() => (stopped = true));
+    await vi.waitFor(() => {
+      expect(sessionsCloses).toBe(1);
+    });
+    expect(sessionWatches[0]?.closed).toBe(true);
     await sleep(50);
     expect(stopped).toBe(false);
     release();

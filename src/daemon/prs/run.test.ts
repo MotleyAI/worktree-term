@@ -79,7 +79,10 @@ describe('runBounded', () => {
   ])('settles on timeout while a descendant holds its output open after the child %s', async (_name, script) => {
     const [pidFile, grandFile] = [join(dir, 'pid'), join(dir, 'grand')];
     const started = Date.now();
-    const outcome = runBounded('sh', ['-c', script.replace('{pid}', pidFile).replace('{grand}', grandFile)], { cwd: dir, timeoutMs: SHORT_TIMEOUT_MS });
+    const outcome = runBounded('sh', ['-c', script.replace('{pid}', pidFile).replace('{grand}', grandFile)], {
+      cwd: dir,
+      timeoutMs: SHORT_TIMEOUT_MS,
+    });
     const pid = await pidIn(pidFile);
     const grandchild = await pidIn(grandFile);
     try {

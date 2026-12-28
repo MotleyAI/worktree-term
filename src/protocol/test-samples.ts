@@ -1,6 +1,6 @@
-import type { ChangeStatus, Direction, Layout, MessageOf, PrStatus, Terminal, Worktree } from './index.js';
+import type { ChangeStatus, ClaudeSession, Direction, Layout, MessageOf, PrStatus, Terminal, Worktree } from './index.js';
 
-export type { ChangeStatus, Layout, PrStatus, Terminal, Worktree };
+export type { ChangeStatus, ClaudeSession, Layout, PrStatus, Terminal, Worktree };
 export type Pane = Layout['tabs'][number]['root'];
 export type HostEntry = Extract<MessageOf<'hubToBrowser'>, { t: 'hosts' }>['hosts'][number];
 
@@ -80,6 +80,11 @@ export const mergedPr: PrStatus = {
 export const activeChange: ChangeStatus = { worktree: '/r/a', id: 'dev-1-foo', state: 'active', tasks: { done: 7, total: 9 } };
 
 export const unpushedChange: ChangeStatus = { worktree: '/r/b', id: 'dev-2-bar', state: 'unpushed', tasks: null };
+
+/** 2026-12-27 11:09:00 UTC. */
+export const recentSession: ClaudeSession = { worktree: '/r/a', last: 1798369740000 };
+
+export const epochSession: ClaudeSession = { worktree: '/r/b', last: 0 };
 
 export const layout: Layout = {
   tabs: [
@@ -286,6 +291,8 @@ export const daemonToClientSamples: MessageOf<'daemonToClient'>[] = [
   { t: 'changeStatus', repo: REPO, changes: [activeChange, unpushedChange], openspec: true },
   { t: 'changeStatus', repo: REPO, changes: [], openspec: false },
   { t: 'changeStatus', repo: REPO, changes: [], openspec: true },
+  { t: 'claudeSessions', repo: REPO, sessions: [recentSession, epochSession] },
+  { t: 'claudeSessions', repo: REPO, sessions: [] },
   {
     t: 'repoState',
     repo: REPO,
@@ -433,6 +440,7 @@ export const MESSAGE_TYPES: Readonly<Record<Direction, readonly string[]>> = {
     'worktreeAtRisk',
     'prStatus',
     'changeStatus',
+    'claudeSessions',
   ],
   browserToHub: [
     'hello',

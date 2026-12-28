@@ -44,6 +44,7 @@ export {
   prStatus as prStatusSchema,
   type AttentionState,
   type ChangeStatus,
+  type ClaudeSession,
   type CodeResponse,
   type DiscoveredRepo,
   type Direction,

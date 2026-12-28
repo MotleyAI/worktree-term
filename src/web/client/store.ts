@@ -1,5 +1,15 @@
 import { signal } from '@preact/signals';
-import type { ChangeStatus, HostEntry, Layout, MessageOf, PrStatus, Preset, Terminal, Worktree } from '../../protocol/index.js';
+import type {
+  ChangeStatus,
+  ClaudeSession,
+  HostEntry,
+  Layout,
+  MessageOf,
+  PrStatus,
+  Preset,
+  Terminal,
+  Worktree,
+} from '../../protocol/index.js';
 
 type DaemonEvent = Extract<MessageOf<'hubToBrowser'>, { t: 'host' }>['m'];
 
@@ -18,6 +28,8 @@ export interface RepoState {
   changes: readonly ChangeStatus[];
   /** Whether the daemon last reported that a non-bare worktree has an `openspec/` directory. */
   openspec: boolean;
+  /** The resumable Claude sessions the daemon last sent, by worktree. */
+  sessions: readonly ClaudeSession[];
   /** Why the repo's watch failed, if it did. */
   error: { code: string; message: string } | null;
 }
@@ -41,6 +53,7 @@ const EMPTY: RepoState = {
   prs: [],
   changes: [],
   openspec: false,
+  sessions: [],
   error: null,
 };
 
@@ -193,6 +206,7 @@ export class HubStore {
           prs: [],
           changes: [],
           openspec: false,
+          sessions: [],
           error: null,
         }));
         return;
@@ -205,6 +219,9 @@ export class HubStore {
       case 'changeStatus':
         if (this.repo(host, m.repo) !== null)
           this.update(host, m.repo, (state) => ({ ...state, changes: m.changes, openspec: m.openspec }));
+        return;
+      case 'claudeSessions':
+        if (this.repo(host, m.repo) !== null) this.update(host, m.repo, (state) => ({ ...state, sessions: m.sessions }));
         return;
       case 'termCreated':
         this.inRepoOf(host, m.term.worktree, (state) =>

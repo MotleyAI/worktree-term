@@ -7,6 +7,8 @@ export const termId = z.int().min(1).max(U32_MAX);
 export const prNumber = z.int().min(1).max(U32_MAX);
 export const count = z.int().min(0).max(U32_MAX);
 export const offset = z.int().min(0).max(Number.MAX_SAFE_INTEGER);
+/** Milliseconds since the epoch, truncated to the minute. */
+export const minute = offset.multipleOf(60000);
 export const size = z.int().min(1).max(1000);
 export const hostIdx = z.int().min(0).max(65535);
 export const depth = z.int().min(1).max(6);
@@ -35,6 +37,8 @@ export const name = z.string().min(1).max(64);
 export const presetName = name.regex(/\S/, 'must contain a non-whitespace character');
 export const presetCommand = z.string().min(1).max(4096).nullable();
 export const longText = z.string().max(4096).nullable();
+/** A terminal's command: room for a preset's command with added arguments. */
+export const termCommand = z.string().max(8192).nullable();
 /** A git ref as the daemon names it, e.g. `main` or `origin/main`. */
 export const refName = z.string().min(1).max(4096);
 export const signal = z.string().max(32).nullable();

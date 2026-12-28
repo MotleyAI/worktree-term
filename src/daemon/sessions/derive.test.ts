@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -201,5 +202,14 @@ describe('createDerive', () => {
     } finally {
       chmodSync(file, 0o600);
     }
+  });
+
+  it('reports a log modified before the epoch at 0', async () => {
+    const wt = join(root, 'a');
+    mkdirSync(wt);
+    const file = log(wt, 's1.jsonl', USER);
+    // utimes cannot set a time before the epoch; touch can.
+    execFileSync('touch', ['-d', '@-1800', file]);
+    expect(await derive(worktree(wt), signal)).toEqual(ok(0, [projectDir(wt)]));
   });
 });

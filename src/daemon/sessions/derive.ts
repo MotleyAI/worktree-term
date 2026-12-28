@@ -106,6 +106,7 @@ export const createDerive = (configDir: string): Derive => {
     const result = await newestIn(dirs, signal);
     if (typeof result === 'string') return { ok: false, error: result, targets };
     const { newest } = result;
-    return { ok: true, value: newest === null ? null : Math.floor(newest / MINUTE_MS) * MINUTE_MS, targets };
+    // A time before the epoch is reported as 0, the earliest the wire carries.
+    return { ok: true, value: newest === null ? null : Math.max(0, Math.floor(newest / MINUTE_MS) * MINUTE_MS), targets };
   };
 };

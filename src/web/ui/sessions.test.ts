@@ -120,6 +120,11 @@ describe('resumeCommand', () => {
     expect(resumeCommand([claude()])).toEqual({ command: 'claude --model opus --continue', memory: {} });
   });
 
+  it('keeps the longest preset command whole', () => {
+    const long = `claude ${'x'.repeat(4089)}`;
+    expect(resumeCommand([claude({ command: long })]).command).toBe(`${long} --continue`);
+  });
+
   it.each([
     ['no claude preset', [shell]],
     ['a claude preset without a command', [claude({ command: null, memory: { max: '4G' } })]],

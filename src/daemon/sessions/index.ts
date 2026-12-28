@@ -1,6 +1,5 @@
-import { stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { createDerive, type Derive } from './derive.js';
+import { createDerive, dirAt, type Derive } from './derive.js';
 import { createSessions, type Sessions } from './monitor.js';
 import { configDirOf } from './paths.js';
 import { watchDir } from './watch.js';
@@ -15,16 +14,7 @@ export interface ClaudeSessionsOptions {
   log: (line: string) => void;
 }
 
-const isDir = async (path: string): Promise<boolean> => {
-  try {
-    return (await stat(path)).isDirectory();
-  } catch (error) {
-    if (error instanceof Error && 'code' in error && (error.code === 'ENOENT' || error.code === 'ENOTDIR')) return false;
-    throw error;
-  }
-};
-
-const nothing: Derive = () => Promise.resolve({ ok: true, last: null, targets: [] });
+const nothing: Derive = () => Promise.resolve({ ok: true, value: null, targets: [] });
 
 /** Claude sessions read from the config dir `env` and `home` name, with real file-system watches. */
 export const createClaudeSessions = ({ env, home, log }: ClaudeSessionsOptions): Sessions => {
@@ -37,7 +27,10 @@ export const createClaudeSessions = ({ env, home, log }: ClaudeSessionsOptions):
   return createSessions({
     derive: createDerive(config.dir),
     ancestor: async () => {
-      for (const path of candidates) if (await isDir(path)) return path;
+      for (const path of candidates) {
+        const dir = await dirAt(path);
+        if (dir !== null) return dir;
+      }
       return null;
     },
     watch: watchDir,

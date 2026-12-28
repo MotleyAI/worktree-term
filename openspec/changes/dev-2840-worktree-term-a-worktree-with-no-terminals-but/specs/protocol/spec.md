@@ -177,3 +177,86 @@ The protocol SHALL export: `DAEMON_PROTOCOL_VERSION` = 16; `BROWSER_PROTOCOL_VER
 #### Scenario: Constants hold their values
 - **WHEN** the exported constants are read
 - **THEN** each equals the value stated above
+
+### Requirement: Value limits
+Decoding and encoding SHALL enforce: paths are absolute, at most 4096 characters, without NUL; discovery roots are absolute paths, `~`, or `~/` followed by at least one character, at most 4096 characters, without NUL; terminal ids are integers from 1 to 2^32−1; offsets are integers from 0 to 2^53−1; `cols` and `rows` are integers from 1 to 1000; host indices are integers from 0 to 65535; `depth` is 1–6; `head` is null or 40 or 64 lowercase hex digits; host names and tab ids are 1–64 characters; preset names are 1–64 characters with at least one non-whitespace character; `branch` is null or at most 4096 characters; a `createTerm`'s `command` is null or at most 8192 characters, so a preset's command with added arguments fits; a preset's `command` is null or 1–4096 characters; an editor command is 1–4096 characters forming a valid editor command; `signal` is null or at most 32 characters; a memory size is a positive integer of at most 16 digits without a leading zero, optionally followed by `K`, `M`, `G` or `T`, or an integer from 1 to 100 followed by `%`, and a `swapMax` may also be `0`; `version` is 1–64 characters; tokens and one-time codes are exactly 64 lowercase hex digits; error messages and host reasons are at most 1024 characters; a normalized origin is 1–4096 characters without whitespace or control characters; a tab key is 1–4161 characters; daemon error codes are one of `bad-message`, `unknown-host`, `unknown-term`, `unknown-worktree`, `not-watched`, `busy`, `spawn-failed`, `version-mismatch`, `not-a-repo`, `host-unavailable`, `internal`; hub error codes, used only by the hub-to-browser `error`, are the daemon error codes and `hub-outdated`, `hub-failed`, `editor-missing`, `editor-failed` and `not-a-worktree`. Collections SHALL hold at most: 1024 worktrees, terminals, checked paths or layout entries per message; 32 discovery roots (at least 1); 4096 discovered repos; 4096 visible terminal ids; 64 hosts; 256 repos per host; 64 presets; 1024 tab keys.
+
+#### Scenario: Relative path rejected
+- **WHEN** a `watchRepo` whose `repo` is "repo/a" is decoded
+- **THEN** decoding fails with a protocol error
+
+#### Scenario: Home-relative discovery roots accepted
+- **WHEN** a `discoverRepos` whose `roots` are "~" and "~/GitHub" is decoded
+- **THEN** decoding succeeds and yields both roots unchanged
+
+#### Scenario: Other relative discovery roots rejected
+- **WHEN** a `discoverRepos` whose `roots` hold "GitHub", "~user/x" or "~/" is decoded
+- **THEN** decoding fails with a protocol error
+
+#### Scenario: Home-relative repo rejected
+- **WHEN** a `watchRepo` or `addRepo` whose `repo` is "~/x" is decoded
+- **THEN** decoding fails with a protocol error
+
+#### Scenario: Overlong host reason rejected
+- **WHEN** a `hosts` entry whose `reason` has 1025 characters is decoded
+- **THEN** decoding fails with a protocol error
+
+#### Scenario: Collection over limit rejected
+- **WHEN** a `worktreesChanged` with 1025 worktrees is decoded
+- **THEN** decoding fails with a protocol error
+
+#### Scenario: Not-a-repo error code accepted
+- **WHEN** an `error` whose `code` is "not-a-repo" is decoded
+- **THEN** decoding succeeds
+
+#### Scenario: Host-unavailable error code accepted
+- **WHEN** a hub `error` whose `code` is "host-unavailable" is decoded
+- **THEN** decoding succeeds
+
+#### Scenario: Hub error codes only from the hub
+- **WHEN** a hub `error` whose `code` is "hub-outdated", "hub-failed", "editor-missing" or "editor-failed" is decoded, and a daemon `error` with any of those codes is decoded
+- **THEN** the hub error decodes, and the daemon error fails with a protocol error
+
+#### Scenario: Malformed token rejected
+- **WHEN** a `token` message whose `token` has 63 hex digits, or contains an uppercase digit, is decoded
+- **THEN** decoding fails with a protocol error
+
+#### Scenario: Unknown error code rejected
+- **WHEN** an `error` whose `code` is "oops" is decoded
+- **THEN** decoding fails with a protocol error
+
+#### Scenario: Blank preset name rejected
+- **WHEN** a `presets` message with a preset named "   " is decoded
+- **THEN** decoding fails with a protocol error
+
+#### Scenario: Empty preset command rejected
+- **WHEN** a `presets` message with a preset whose `command` is "" is decoded
+- **THEN** decoding fails with a protocol error
+
+#### Scenario: Memory sizes accepted
+- **WHEN** memory limits `{high: "512M", max: "100%", swapMax: "0"}` and `{max: "17179869184"}` are decoded
+- **THEN** decoding succeeds
+
+#### Scenario: Malformed memory sizes rejected
+- **WHEN** memory limits whose `max` is "0", "1.5G", "64m", "64MB", "101%", "0%" or "064M" are decoded
+- **THEN** decoding fails with a protocol error
+
+#### Scenario: Invalid editor commands rejected
+- **WHEN** an `editor` message whose `command` is "", "   ", `code "{path}`, `code \` or 4097 characters long is decoded
+- **THEN** decoding fails with a protocol error
+
+#### Scenario: Origin bounded and without whitespace
+- **WHEN** a `repoState` whose `origin` is empty, holds a space or a newline, or has 4097 characters is decoded
+- **THEN** decoding fails with a protocol error
+
+#### Scenario: Not-a-worktree is a hub code only
+- **WHEN** a hub `error` with code "not-a-worktree" is decoded, and a daemon `error` with that code is decoded
+- **THEN** the hub error decodes and the daemon error fails with a protocol error
+
+#### Scenario: Longest tab key accepted
+- **WHEN** a `tabOrder` whose `order` holds one key of 4161 characters is decoded
+- **THEN** decoding succeeds
+
+#### Scenario: Command beyond a preset's limit accepted
+- **WHEN** a `createTerm` whose `command` is a 4096-character preset command followed by " --continue" is decoded, and one whose `command` is 8193 characters long is decoded
+- **THEN** the first decoding succeeds and the second fails with a protocol error

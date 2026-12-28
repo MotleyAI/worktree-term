@@ -1,9 +1,9 @@
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Worktree } from '../../protocol/index.js';
-import { createDerive, type Derive, type Derived } from './derive.js';
+import { createDerive, type Derive } from './derive.js';
 import { projectDirName } from './paths.js';
 
 const USER = '{"type":"user","message":{"role":"user","content":"hi"}}\n';
@@ -41,7 +41,14 @@ const log = (path: string, name: string, content: string, mtimeMs = AT_11_09_42)
   return file;
 };
 
-const ok = (last: number | null, targets: readonly string[]): Derived => ({ ok: true, last, targets });
+/** A success finding `last` and watching the directories at `paths`, whatever their identities. */
+const ANY_ID: unknown = expect.stringMatching(/^\d+:\d+$/);
+
+const ok = (last: number | null, paths: readonly string[]): unknown => ({
+  ok: true,
+  value: last,
+  targets: paths.map((path) => ({ path, id: ANY_ID })),
+});
 
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'wtd-sessions-')));
@@ -129,8 +136,8 @@ describe('createDerive', () => {
     log(link, 'listed.jsonl', USER, AT_11_09_42);
     log(real, 'real.jsonl', USER, AT_10_00_30);
     const derived = await derive(worktree(link), signal);
-    expect(derived).toMatchObject({ ok: true, last: AT_11_09 });
-    expect(derived.ok ? [...derived.targets].sort() : null).toEqual([projectDir(link), projectDir(real)].sort());
+    expect(derived).toMatchObject({ ok: true, value: AT_11_09 });
+    expect(derived.ok ? derived.targets.map((t) => t.path).sort() : null).toEqual([projectDir(link), projectDir(real)].sort());
   });
 
   it('derives a worktree whose directory is gone from its listed path', async () => {
@@ -167,5 +174,32 @@ describe('createDerive', () => {
     const replacement = log(wt, 'replacement.tmp', `${'{"type":"summary"}'.padEnd(USER.length - 1)}\n`);
     renameSync(replacement, join(projectDir(wt), 's1.jsonl'));
     expect(await derive(worktree(wt), signal)).toEqual(ok(null, [projectDir(wt)]));
+  });
+
+  it('gives each directory its identity, which changes when the directory is replaced', async () => {
+    const wt = join(root, 'a');
+    mkdirSync(wt);
+    log(wt, 's1.jsonl', USER);
+    const info = statSync(projectDir(wt));
+    const first = await derive(worktree(wt), signal);
+    expect(first.ok ? first.targets : null).toEqual([{ path: projectDir(wt), id: `${String(info.dev)}:${String(info.ino)}` }]);
+    renameSync(projectDir(wt), join(root, 'old'));
+    log(wt, 's1.jsonl', USER);
+    const second = await derive(worktree(wt), signal);
+    expect(second.ok ? second.targets[0]?.id : null).not.toBe(first.ok ? first.targets[0]?.id : null);
+  });
+
+  it('fails carrying its project directories when a log cannot be read', async () => {
+    const wt = join(root, 'a');
+    mkdirSync(wt);
+    const file = log(wt, 's1.jsonl', USER);
+    chmodSync(file, 0o000);
+    try {
+      const derived = await derive(worktree(wt), signal);
+      expect(derived.ok).toBe(false);
+      expect(derived.targets?.map((t) => t.path)).toEqual([projectDir(wt)]);
+    } finally {
+      chmodSync(file, 0o600);
+    }
   });
 });

@@ -47,6 +47,7 @@ import {
   signal,
   size,
   tabOrder,
+  termCommand,
   termId,
   version,
 } from './values.js';
@@ -122,7 +123,7 @@ const daemonRequests = [
   message('watchRepo', { req, repo: path }),
   message('unwatchRepo', { req, repo: path }),
   message('discoverRepos', { req, roots: z.array(root).min(1).max(MAX_ROOTS), depth }),
-  message('createTerm', { req, worktree: path, preset: name, command: longText, cols: size, rows: size, memory: memoryLimits }),
+  message('createTerm', { req, worktree: path, preset: name, command: termCommand, cols: size, rows: size, memory: memoryLimits }),
   message('attach', { req, termId }),
   message('detach', { req, termId }),
   message('resize', { termId, cols: size, rows: size }),

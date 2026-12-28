@@ -89,12 +89,19 @@ const flush = async (ms = 0): Promise<void> => {
   await vi.advanceTimersByTimeAsync(ms);
 };
 
-/** Settles the latest pending derivation of `path` and lets its result land. */
+/** Settles the latest pending derivation of `path`, and the confirmation a newly installed watch starts, with `derived`. */
 const settle = async (path: string, derived: Derived): Promise<void> => {
   const call = derives.findLast((d) => d.worktree.path === path);
   if (call === undefined) throw new Error(`no derivation of ${path}`);
+  const watches = installed.length;
+  const count = derives.length;
   call.settle(derived);
   await flush();
+  const confirmation = derives.findLast((d) => d.worktree.path === path);
+  if (installed.length > watches && derives.length > count && confirmation !== undefined) {
+    confirmation.settle(derived);
+    await flush();
+  }
 };
 
 const derivesOf = (path: string): DeriveCall[] => derives.filter((d) => d.worktree.path === path);
@@ -192,10 +199,10 @@ describe('events', () => {
     await started();
     fire(`${B.path}/openspec`);
     await flush(DEBOUNCE_MS - 10);
-    expect(derivesOf(B.path)).toHaveLength(1);
-    await flush(10);
     expect(derivesOf(B.path)).toHaveLength(2);
-    expect(derivesOf(A.path)).toHaveLength(1);
+    await flush(10);
+    expect(derivesOf(B.path)).toHaveLength(3);
+    expect(derivesOf(A.path)).toHaveLength(2);
   });
 
   it('coalesce within the debounce', async () => {
@@ -205,15 +212,15 @@ describe('events', () => {
       await flush(20);
     }
     await flush(DEBOUNCE_MS);
-    expect(derivesOf(A.path)).toHaveLength(2);
+    expect(derivesOf(A.path)).toHaveLength(3);
   });
 
   it('on a repo target recompute every worktree', async () => {
     await started();
     fire(REPO_TARGET.path);
     await flush(DEBOUNCE_MS);
-    expect(derivesOf(A.path)).toHaveLength(2);
-    expect(derivesOf(B.path)).toHaveLength(2);
+    expect(derivesOf(A.path)).toHaveLength(3);
+    expect(derivesOf(B.path)).toHaveLength(3);
   });
 
   it('follow the targets of the latest computation', async () => {
@@ -225,7 +232,7 @@ describe('events', () => {
     expect(installed.find((w) => w.target.path === `${A.path}/openspec`)?.closed).toBe(true);
     fire(moved.path);
     await flush(DEBOUNCE_MS);
-    expect(derivesOf(A.path)).toHaveLength(3);
+    expect(derivesOf(A.path)).toHaveLength(5);
   });
 
   it('install one watch per target, kept across computations', async () => {
@@ -242,18 +249,18 @@ describe('scheduling', () => {
     await started();
     fire(`${A.path}/openspec`);
     await flush(DEBOUNCE_MS);
-    expect(derivesOf(A.path)).toHaveLength(2);
+    expect(derivesOf(A.path)).toHaveLength(3);
     for (let i = 0; i < 3; i++) {
       fire(`${A.path}/openspec`);
       await flush(DEBOUNCE_MS);
     }
-    expect(derivesOf(A.path)).toHaveLength(2);
-    await settle(A.path, ok(active(A.path), targetsOf(A.path)));
-    await flush(DEBOUNCE_MS);
     expect(derivesOf(A.path)).toHaveLength(3);
     await settle(A.path, ok(active(A.path), targetsOf(A.path)));
     await flush(DEBOUNCE_MS);
-    expect(derivesOf(A.path)).toHaveLength(3);
+    expect(derivesOf(A.path)).toHaveLength(4);
+    await settle(A.path, ok(active(A.path), targetsOf(A.path)));
+    await flush(DEBOUNCE_MS);
+    expect(derivesOf(A.path)).toHaveLength(4);
   });
 
   it('never publishes the result of a computation superseded by an event', async () => {
@@ -311,7 +318,7 @@ describe('failures', () => {
     await settle(A.path, { ok: false, error: 'boom' });
     fire(`${A.path}/openspec`);
     await flush(DEBOUNCE_MS);
-    expect(derivesOf(A.path)).toHaveLength(3);
+    expect(derivesOf(A.path)).toHaveLength(4);
   });
 
   it('install the watches a failed first computation found, and recompute on their events', async () => {
@@ -337,7 +344,7 @@ describe('failures', () => {
     expect([`${A.path}/openspec`, `${B.path}/openspec`].some((path) => logged[0]?.includes(path))).toBe(true);
     fire(`${C.path}/openspec`);
     await flush(DEBOUNCE_MS);
-    expect(derivesOf(C.path)).toHaveLength(2);
+    expect(derivesOf(C.path)).toHaveLength(3);
     fire(REPO_TARGET.path);
     await flush(DEBOUNCE_MS);
     await settle(A.path, ok(active(A.path), targetsOf(A.path)));
@@ -381,23 +388,23 @@ describe('worktree list updates', () => {
     const watch = await started();
     watch.update([A, { ...B, branch: 'egor/other' }]);
     await flush();
-    expect(derivesOf(B.path)).toHaveLength(2);
-    expect(derivesOf(B.path)[1]?.worktree.branch).toBe('egor/other');
-    expect(derivesOf(A.path)).toHaveLength(1);
+    expect(derivesOf(B.path)).toHaveLength(3);
+    expect(derivesOf(B.path)[2]?.worktree.branch).toBe('egor/other');
+    expect(derivesOf(A.path)).toHaveLength(2);
   });
 
   it('recompute a worktree that became detached', async () => {
     const watch = await started();
     watch.update([{ ...A, branch: null, detached: true }, B]);
     await flush();
-    expect(derivesOf(A.path)).toHaveLength(2);
+    expect(derivesOf(A.path)).toHaveLength(3);
   });
 
   it('derive nothing for an identical list', async () => {
     const watch = await started();
     watch.update([A, B]);
     await flush(DEBOUNCE_MS);
-    expect(derives).toHaveLength(2);
+    expect(derives).toHaveLength(4);
   });
 });
 
@@ -407,7 +414,7 @@ describe('closing', () => {
     watch.close();
     expect(installed.every((w) => w.closed)).toBe(true);
     await flush(DEBOUNCE_MS);
-    expect(derives).toHaveLength(2);
+    expect(derives).toHaveLength(4);
   });
 
   it('a watch drops its pending results', async () => {

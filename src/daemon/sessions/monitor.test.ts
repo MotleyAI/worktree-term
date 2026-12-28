@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ClaudeSession, Worktree } from '../../protocol/index.js';
-import type { Derived } from './derive.js';
+import type { Derived, Dir } from './derive.js';
 import { createSessions, type Sessions, type SessionsOptions } from './monitor.js';
 
 const DEBOUNCE_MS = 100;
@@ -42,8 +42,10 @@ const B = worktree('/r.wt/b');
 const C = worktree('/r.wt/c');
 
 const dirOf = (path: string): string => `${PROJECTS}/${path.replaceAll(/[^A-Za-z0-9]/g, '-')}`;
-const targetsOf = (path: string): string[] => [dirOf(path)];
-const ok = (last: number | null, targets: readonly string[] = []): Derived => ({ ok: true, last, targets });
+/** The directory at `path`; `id` changes when it is replaced. */
+const dir = (path: string, id = '1:1'): Dir => ({ path, id });
+const targetsOf = (path: string): Dir[] => [dir(dirOf(path))];
+const ok = (last: number | null, targets: readonly Dir[] = []): Derived => ({ ok: true, value: last, targets });
 const session = (path: string, last = T1): ClaudeSession => ({ worktree: path, last });
 
 let derives: DeriveCall[];
@@ -52,6 +54,8 @@ let installed: Installed[];
 let failing: Set<string>;
 /** What the nearest existing ancestor of the projects directory currently is. */
 let ancestor: string | null;
+/** The identity of the ancestor directory. */
+let ancestorId: string;
 let ancestorCalls: number;
 let logged: string[];
 let sent: { repo: string; sessions: ClaudeSession[] }[];
@@ -64,9 +68,9 @@ const options = (): SessionsOptions => ({
     }),
   ancestor: () => {
     ancestorCalls++;
-    return Promise.resolve(ancestor);
+    return Promise.resolve(ancestor === null ? null : dir(ancestor, ancestorId));
   },
-  watch: (path, changed) => {
+  watch: ({ path }, changed) => {
     if (failing.has(path)) throw Object.assign(new Error('ENOSPC: System limit for number of file watchers reached'), { code: 'ENOSPC' });
     const entry: Installed = { path, changed, closed: false };
     installed.push(entry);
@@ -86,12 +90,19 @@ const flush = async (ms = 0): Promise<void> => {
   await vi.advanceTimersByTimeAsync(ms);
 };
 
-/** Settles the latest pending derivation of `path` and lets its result land. */
+/** Settles the latest pending derivation of `path`, and the confirmation a newly installed watch starts, with `derived`. */
 const settle = async (path: string, derived: Derived): Promise<void> => {
   const call = derives.findLast((d) => d.worktree.path === path);
   if (call === undefined) throw new Error(`no derivation of ${path}`);
+  const watches = installed.length;
+  const count = derives.length;
   call.settle(derived);
   await flush();
+  const confirmation = derives.findLast((d) => d.worktree.path === path);
+  if (installed.length > watches && derives.length > count && confirmation !== undefined) {
+    confirmation.settle(derived);
+    await flush();
+  }
 };
 
 const derivesOf = (path: string): DeriveCall[] => derives.filter((d) => d.worktree.path === path);
@@ -134,6 +145,7 @@ beforeEach(() => {
   installed = [];
   failing = new Set();
   ancestor = PROJECTS;
+  ancestorId = '1:1';
   ancestorCalls = 0;
   logged = [];
   sent = [];
@@ -237,10 +249,10 @@ describe('events', () => {
     await started();
     fire(dirOf(B.path));
     await flush(DEBOUNCE_MS - 10);
-    expect(derivesOf(B.path)).toHaveLength(1);
-    await flush(10);
     expect(derivesOf(B.path)).toHaveLength(2);
-    expect(derivesOf(A.path)).toHaveLength(1);
+    await flush(10);
+    expect(derivesOf(B.path)).toHaveLength(3);
+    expect(derivesOf(A.path)).toHaveLength(2);
   });
 
   it('coalesce within the debounce', async () => {
@@ -250,15 +262,15 @@ describe('events', () => {
       await flush(20);
     }
     await flush(DEBOUNCE_MS);
-    expect(derivesOf(A.path)).toHaveLength(2);
+    expect(derivesOf(A.path)).toHaveLength(3);
   });
 
   it('on the projects directory recompute every worktree', async () => {
     await started();
     fire(PROJECTS);
     await flush(DEBOUNCE_MS);
-    expect(derivesOf(A.path)).toHaveLength(2);
-    expect(derivesOf(B.path)).toHaveLength(2);
+    expect(derivesOf(A.path)).toHaveLength(3);
+    expect(derivesOf(B.path)).toHaveLength(3);
   });
 
   it('watch the project directories the latest computation found, one watch each', async () => {
@@ -278,6 +290,13 @@ describe('events', () => {
     await started();
     await recompute(A.path, ok(null, []));
     expect(liveWatches(dirOf(A.path))).toHaveLength(0);
+  });
+
+  it('replace the watch of a project directory replaced at its path', async () => {
+    await started();
+    await recompute(A.path, ok(T1, [dir(dirOf(A.path), '2:2')]));
+    expect(installed.filter((w) => w.path === dirOf(A.path))).toHaveLength(2);
+    expect(liveWatches(dirOf(A.path))).toHaveLength(1);
   });
 });
 
@@ -317,6 +336,15 @@ describe('the projects directory', () => {
     expect(liveWatches(CONFIG_PARENT)).toHaveLength(1);
   });
 
+  it('is watched anew once replaced at its path', async () => {
+    await started();
+    ancestorId = '2:2';
+    fire(PROJECTS);
+    await flush(DEBOUNCE_MS);
+    expect(installed.filter((w) => w.path === PROJECTS)).toHaveLength(2);
+    expect(liveWatches(PROJECTS)).toHaveLength(1);
+  });
+
   it('is not watched when no ancestor exists, and the worktrees are still derived', async () => {
     ancestor = null;
     watchRepo(REPO, [A]);
@@ -332,18 +360,18 @@ describe('scheduling', () => {
     await started();
     fire(dirOf(A.path));
     await flush(DEBOUNCE_MS);
-    expect(derivesOf(A.path)).toHaveLength(2);
+    expect(derivesOf(A.path)).toHaveLength(3);
     for (let i = 0; i < 3; i++) {
       fire(dirOf(A.path));
       await flush(DEBOUNCE_MS);
     }
-    expect(derivesOf(A.path)).toHaveLength(2);
-    await settle(A.path, ok(T1, targetsOf(A.path)));
-    await flush(DEBOUNCE_MS);
     expect(derivesOf(A.path)).toHaveLength(3);
     await settle(A.path, ok(T1, targetsOf(A.path)));
     await flush(DEBOUNCE_MS);
-    expect(derivesOf(A.path)).toHaveLength(3);
+    expect(derivesOf(A.path)).toHaveLength(4);
+    await settle(A.path, ok(T1, targetsOf(A.path)));
+    await flush(DEBOUNCE_MS);
+    expect(derivesOf(A.path)).toHaveLength(4);
   });
 
   it('never publishes the result of a computation superseded by an event', async () => {
@@ -413,7 +441,7 @@ describe('failures', () => {
     await recompute(A.path, { ok: false, error: 'boom' });
     fire(dirOf(A.path));
     await flush(DEBOUNCE_MS);
-    expect(derivesOf(A.path)).toHaveLength(3);
+    expect(derivesOf(A.path)).toHaveLength(4);
   });
 
   it('log a watch that cannot be installed once per repo, the others working', async () => {
@@ -428,7 +456,7 @@ describe('failures', () => {
     expect(logged[0]).toContain(REPO);
     fire(dirOf(C.path));
     await flush(DEBOUNCE_MS);
-    expect(derivesOf(C.path)).toHaveLength(2);
+    expect(derivesOf(C.path)).toHaveLength(3);
   });
 
   it('log a projects directory that cannot be watched and still derive the worktrees', async () => {
@@ -469,7 +497,7 @@ describe('worktree list updates', () => {
     const watch = await started();
     watch.update([A, B]);
     await flush(DEBOUNCE_MS);
-    expect(derives).toHaveLength(2);
+    expect(derives).toHaveLength(4);
     expect(sentLists()).toHaveLength(1);
   });
 });
@@ -480,7 +508,7 @@ describe('closing', () => {
     watch.close();
     expect(installed.every((w) => w.closed)).toBe(true);
     await flush(DEBOUNCE_MS);
-    expect(derives).toHaveLength(2);
+    expect(derives).toHaveLength(4);
   });
 
   it('a watch drops its pending results', async () => {
@@ -498,7 +526,7 @@ describe('closing', () => {
     watchRepo(REPO, [A]);
     expect(installed.slice(0, before).every((w) => w.closed)).toBe(true);
     await flush();
-    expect(derivesOf(A.path)).toHaveLength(2);
+    expect(derivesOf(A.path)).toHaveLength(3);
   });
 
   it('closing all aborts computations, suppresses callbacks and settles once they ended', async () => {

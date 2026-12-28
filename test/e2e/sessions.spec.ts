@@ -224,7 +224,8 @@ test.describe('Claude session glyphs', () => {
     const from = wire.markSent();
     await glyphAt(page, a).click({ clickCount: 3 });
     await expect(glyphAt(page, a)).toHaveCount(0);
-    await page.waitForTimeout(300);
+    // The tab exists once the reply came, after every click was handled.
+    await expect(activeTab(page)).toHaveCount(1);
     expect(createsSent(wire, from)).toHaveLength(1);
   });
 

@@ -37,6 +37,8 @@ export const name = z.string().min(1).max(64);
 export const presetName = name.regex(/\S/, 'must contain a non-whitespace character');
 export const presetCommand = z.string().min(1).max(4096).nullable();
 export const longText = z.string().max(4096).nullable();
+/** A terminal's command: room for a preset's command with added arguments. */
+export const termCommand = z.string().max(8192).nullable();
 /** A git ref as the daemon names it, e.g. `main` or `origin/main`. */
 export const refName = z.string().min(1).max(4096);
 export const signal = z.string().max(32).nullable();

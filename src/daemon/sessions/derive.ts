@@ -28,7 +28,8 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 /** The directory at `path`, or null when there is none. */
 export const dirAt = async (path: string): Promise<Dir | null> => {
   try {
-    const info = await stat(path);
+    // BigInt statistics: inode numbers can exceed Number's exact range.
+    const info = await stat(path, { bigint: true });
     return info.isDirectory() ? { path, id: `${String(info.dev)}:${String(info.ino)}` } : null;
   } catch (error) {
     if (isGone(error)) return null;

@@ -180,7 +180,7 @@ describe('createDerive', () => {
     const wt = join(root, 'a');
     mkdirSync(wt);
     log(wt, 's1.jsonl', USER);
-    const info = statSync(projectDir(wt));
+    const info = statSync(projectDir(wt), { bigint: true });
     const first = await derive(worktree(wt), signal);
     expect(first.ok ? first.targets : null).toEqual([{ path: projectDir(wt), id: `${String(info.dev)}:${String(info.ino)}` }]);
     renameSync(projectDir(wt), join(root, 'old'));

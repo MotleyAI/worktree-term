@@ -32,7 +32,7 @@ import { terminalTakesFocus, type ClaimTrigger, type PageFocus } from './focus.j
 import { hostAction, Latest, offeredRepos, type HostAction } from './hosts.js';
 import { keymap, type Action } from './keymap.js';
 import { pickerValid, type PickerContext, type PickerOp, type PickerWorld } from './picker.js';
-import { resumeCommand } from './sessions.js';
+import { hasSessionLog, resumeCommand } from './sessions.js';
 import { groupRemoval, orderedGroups, repoGroups, sentTabOrder, type GroupMember, type RepoGroup } from './groups.js';
 import {
   changeFilterOf,
@@ -73,6 +73,7 @@ const WORKTREES_KEY = 'wtd.worktrees';
 const FILTER_KEYS: Readonly<Record<FilterSwitch, string>> = { checked: 'wtd.filters', open: 'wtd.openFilters' };
 const SEARCHES_KEY = 'wtd.searches';
 const CHANGE_FILTERS_KEY = 'wtd.changeFilters';
+const SESSION_FILTERS_KEY = 'wtd.sessionFilters';
 const SIDEBAR_WIDTH_KEY = 'wtd.sidebarWidth';
 
 const load = (key: string): string | null => localStorage.getItem(key);
@@ -238,6 +239,7 @@ export class View {
   readonly openFilters = signal<RepoFilters>(loadRecord(FILTER_KEYS.open));
   readonly searches = signal<RepoSearches>(loadRecord(SEARCHES_KEY));
   readonly changeFilters = signal<RepoChangeFilters>(parseChangeFilters(load(CHANGE_FILTERS_KEY)));
+  readonly sessionFilters = signal<RepoFilters>(loadRecord(SESSION_FILTERS_KEY));
   readonly sidebarWidth = signal<number>(parseSidebarWidth(load(SIDEBAR_WIDTH_KEY)));
   /** The terminal area in client coordinates. */
   readonly area = signal<Rect>({ left: 0, top: 0, width: 0, height: 0 });
@@ -345,6 +347,11 @@ export class View {
     const key = this.tab.value?.key;
     return key === undefined || !this.changeFiltersShown.value ? [] : changeFilterOf(this.changeFilters.value, key);
   });
+  /** Whether the selected tab's session log filter is on. */
+  readonly sessionFilter = computed<boolean>(() => {
+    const key = this.tab.value?.key;
+    return key !== undefined && isFilterOn(this.sessionFilters.value, key, 'session');
+  });
   /** The selected tab's name search. */
   readonly search = computed<string>(() => {
     const tab = this.tab.value;
@@ -404,8 +411,8 @@ export class View {
   readonly listed = computed<SidebarRow[]>(() => {
     const members = this.memberStates.value;
     return visibleRows(this.rows.value, this.filter.value, this.search.value, this.worktree.value, {
-      on: this.changeFilter.value,
-      kindOf: (row) => rowKind(members, row),
+      changes: { on: this.changeFilter.value, kindOf: (row) => rowKind(members, row) },
+      session: { on: this.sessionFilter.value, has: (row) => hasSessionLog(members, row) },
     });
   });
   readonly terminals = computed<Terminal[]>(() => {
@@ -693,6 +700,15 @@ export class View {
     const filters = withChangeFilter(this.changeFilters.value, tab.key, kind, on);
     this.changeFilters.value = filters;
     this.store(CHANGE_FILTERS_KEY, JSON.stringify(filters));
+  }
+
+  /** Turns the selected tab's session log filter on or off, leaving its default selection held. */
+  setSessionFilter(on: boolean): void {
+    const tab = this.tab.value;
+    if (tab === null) return;
+    const filters = withFilter(this.sessionFilters.value, tab.key, 'session', on);
+    this.sessionFilters.value = filters;
+    this.store(SESSION_FILTERS_KEY, JSON.stringify(filters));
   }
 
   /** Sets the selected repo's name search; empty shows every worktree. */

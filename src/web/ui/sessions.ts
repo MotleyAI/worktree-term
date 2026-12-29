@@ -19,6 +19,21 @@ export const rowSession = (
   return null;
 };
 
+/** Whether the repo holding the row on its host has a `claudeSessions` entry for its path, terminals, gone and prunable rows included. */
+export const hasSessionLog = (
+  members: readonly {
+    host: number;
+    state: { worktrees: readonly Worktree[]; terminals: readonly Terminal[]; sessions: readonly ClaudeSession[] };
+  }[],
+  row: { host: number; path: string },
+): boolean => {
+  const holder = members.find(
+    ({ host, state }) =>
+      host === row.host && (state.worktrees.some((w) => w.path === row.path) || state.terminals.some((t) => t.worktree === row.path)),
+  );
+  return holder?.state.sessions.some((s) => s.worktree === row.path) ?? false;
+};
+
 const pad = (n: number): string => String(n).padStart(2, '0');
 
 /** The glyph's hover text, giving `last` as local `YYYY-MM-DD HH:MM`. */

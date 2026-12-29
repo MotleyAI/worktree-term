@@ -10,9 +10,9 @@
 
 ## 2. Implementation (pr-implement)
 
-- [ ] 2.1 `src/web/ui/sidebar.ts`: add `SessionFilter`; `visibleRows`'s trailing parameter becomes `{ changes?: ChangeFilter; session?: SessionFilter }`; `defaultRow` passes neither; widen `isFilterOn`/`withFilter`'s switch name to cover `'session'`. Verify: 1.1 passes.
-- [ ] 2.2 `src/web/ui/sessions.ts`: `hasSessionLog(members, row)` per design.md. Verify: 1.2 passes.
-- [ ] 2.3 `src/web/ui/view.ts`: `wtd.sessionFilters` key, `sessionFilters` signal, `sessionFilter` computed, `setSessionFilter(on)` via `store`, no `releaseDefault`; `listed` passes `session`. Verify: 1.3 passes.
-- [ ] 2.4 `src/web/ui/app.tsx`: `GlyphToggle` shared by `ChangeFilters`, "Starred" (`star` / `star-fill`, test id `filter-checked`) and the session toggle (`SPEECH_BUBBLE`, test id `filter-session`), keyed by the tab key; header order Open, Starred, session, change filters. Verify: 1.4–1.7 pass.
-- [ ] 2.5 `src/web/main/styles.css`: `.change-filter` → `.glyph-toggle` with tones (`star`, `text`, change tones), no transition; tight group for Starred + session (2 px gap). Verify: narrow-sidebar and colour e2e pass.
-- [ ] 2.6 Run the enforcement bundle (`la-arch-check`, LikeC4 validation, `trmv-typecheck`) and the local test scope. Verify: all green.
+- [x] 2.1 `src/web/ui/sidebar.ts`: add `SessionFilter`; `visibleRows`'s trailing parameter becomes `{ changes?: ChangeFilter; session?: SessionFilter }`; `defaultRow` passes neither; widen `isFilterOn`/`withFilter`'s switch name to cover `'session'`. Verify: 1.1 passes.
+- [x] 2.2 `src/web/ui/sessions.ts`: `hasSessionLog(members, row)` per design.md. Verify: 1.2 passes.
+- [x] 2.3 `src/web/ui/view.ts`: `wtd.sessionFilters` key, `sessionFilters` signal, `sessionFilter` computed, `setSessionFilter(on)` via `store`, no `releaseDefault`; `listed` passes `session`. Verify: 1.3 passes.
+- [x] 2.4 `src/web/ui/app.tsx`: `GlyphToggle` shared by `ChangeFilters`, "Starred" (`star` / `star-fill`, test id `filter-checked`) and the session toggle (`SPEECH_BUBBLE`, test id `filter-session`), keyed by the tab key; header order Open, Starred, session, change filters. Verify: 1.4–1.7 pass.
+- [x] 2.5 `src/web/main/styles.css`: `.change-filter` → `.glyph-toggle` with tones (`star`, `text`, change tones), no transition; tight group for Starred + session (2 px gap). Verify: narrow-sidebar and colour e2e pass.
+- [x] 2.6 Run the enforcement bundle (`la-arch-check`, LikeC4 validation, `trmv-typecheck`) and the local test scope. Verify: all green.

@@ -24,6 +24,9 @@ export interface WorktreeFilter {
 
 export type FilterSwitch = keyof WorktreeFilter;
 
+/** A stored per-tab on/off setting: a filter switch or the session log filter. */
+export type StoredSwitch = FilterSwitch | 'session';
+
 /** One switch's setting per repo key, stored as the switch's name; a repo without an entry has it off. */
 export type RepoFilters = Readonly<Record<string, string>>;
 
@@ -39,6 +42,18 @@ export interface ChangeFilter {
   kindOf: (row: RowId) => ChangeKind;
 }
 
+/** Whether the session log filter is on and how to tell whether a row has a session log. */
+export interface SessionFilter {
+  on: boolean;
+  has: (row: RowId) => boolean;
+}
+
+/** The filters that play no part in the default selection. */
+export interface ListFilters {
+  changes?: ChangeFilter;
+  session?: SessionFilter;
+}
+
 /** `record` with the repo `key` set to `value`; null drops its entry. */
 const withEntry = (record: Readonly<Record<string, string>>, key: string, value: string | null): Readonly<Record<string, string>> => {
   const rest = Object.fromEntries(Object.entries(record).filter(([k]) => k !== key));
@@ -46,10 +61,10 @@ const withEntry = (record: Readonly<Record<string, string>>, key: string, value:
 };
 
 /** Whether the switch `which` is on in the repo `key`, given that switch's settings. */
-export const isFilterOn = (filters: RepoFilters, key: string, which: FilterSwitch): boolean => filters[key] === which;
+export const isFilterOn = (filters: RepoFilters, key: string, which: StoredSwitch): boolean => filters[key] === which;
 
 /** `filters` of the switch `which` with the repo `key` set to `on`; off drops its entry. */
-export const withFilter = (filters: RepoFilters, key: string, which: FilterSwitch, on: boolean): RepoFilters =>
+export const withFilter = (filters: RepoFilters, key: string, which: StoredSwitch, on: boolean): RepoFilters =>
   withEntry(filters, key, on ? which : null);
 
 /** The name search of the repo `key`. */
@@ -185,17 +200,23 @@ export const groupRows = (members: readonly { host: number; state: Parameters<ty
 const passesChanges = (row: RowId, changes: ChangeFilter | undefined): boolean =>
   changes === undefined || changes.on.length === 0 || changes.on.includes(changes.kindOf(row));
 
-/** The rows the switches, the change filters and the name search show; the selected row is always shown. */
+const passesSession = (row: RowId, session: SessionFilter | undefined): boolean => session === undefined || !session.on || session.has(row);
+
+/** The rows every sidebar filter shows; the selected row is always shown. */
 export const visibleRows = <R extends SidebarRow>(
   rows: readonly R[],
   filter: WorktreeFilter,
   search: string,
   selected: RowId | null,
-  changes?: ChangeFilter,
+  { changes, session }: ListFilters = {},
 ): R[] =>
-  rows.filter((r) => sameRow(r, selected) || (passesFilter(r, filter) && passesChanges(r, changes) && matchesSearch(r.label, search)));
+  rows.filter(
+    (r) =>
+      sameRow(r, selected) ||
+      (passesFilter(r, filter) && passesChanges(r, changes) && passesSession(r, session) && matchesSearch(r.label, search)),
+  );
 
-/** The row selected without a stored selection: the first the switches show, else the first row. */
+/** The row selected without a stored selection: the first the switches show, else the first row; `ListFilters` never reach it. */
 export const defaultRow = (rows: readonly SidebarRow[], filter: WorktreeFilter): RowId | null => {
   const row = visibleRows(rows, filter, '', null)[0] ?? rows[0];
   return row === undefined ? null : { host: row.host, path: row.path };

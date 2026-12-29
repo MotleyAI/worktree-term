@@ -45,6 +45,8 @@ import type { WireRecorder } from './wire.js';
 
 /** `--danger`, as computed. */
 const DANGER = 'rgb(241, 76, 76)';
+/** `--star`, as computed. */
+const STAR = 'rgb(245, 196, 81)';
 const label = (path: string): string => `${worktreeEntry(path)} ${byTestId(TID.worktreeLabel)}`;
 const checkbox = (path: string): string => `${worktreeEntry(path)} input[type="checkbox"]`;
 const boxOf = async (locator: Locator): Promise<{ x: number; y: number; width: number; height: number }> => {
@@ -270,68 +272,111 @@ test.describe('checked filter', () => {
     await openUi(hub, page);
     await selectWorktree(page, a);
     await page.locator(checkbox(a)).check();
-    await page.locator(byTestId(TID.filterChecked)).check();
+    await page.locator(byTestId(TID.filterChecked)).click();
     await expect.poll(() => listedWorktrees(page)).toEqual([a]);
 
     await page.reload();
-    await expect(page.locator(byTestId(TID.filterChecked))).toBeChecked();
+    await expect(page.locator(byTestId(TID.filterChecked))).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator(worktreeEntry(a))).toBeVisible();
     expect(await listedWorktrees(page)).toEqual([a]);
     for (const hidden of [repo, b, c]) await expect(page.locator(worktreeEntry(hidden))).toHaveCount(0);
 
     // The other repo keeps showing all its worktrees.
     await selectRepo(page, second.repo);
-    await expect(page.locator(byTestId(TID.filterChecked))).not.toBeChecked();
+    await expect(page.locator(byTestId(TID.filterChecked))).toHaveAttribute('aria-pressed', 'false');
     await expect.poll(async () => (await listedWorktrees(page)).sort()).toEqual([second.repo, d].sort());
 
     // Turning it on there leaves the first repo's filter as it was.
-    await page.locator(byTestId(TID.filterChecked)).check();
+    await page.locator(byTestId(TID.filterChecked)).click();
     await expect.poll(() => listedWorktrees(page)).toEqual([second.repo]);
-    await page.locator(byTestId(TID.filterChecked)).uncheck();
+    await page.locator(byTestId(TID.filterChecked)).click();
     await expect.poll(async () => (await listedWorktrees(page)).sort()).toEqual([second.repo, d].sort());
     await selectRepo(page, repo);
-    await expect(page.locator(byTestId(TID.filterChecked))).toBeChecked();
+    await expect(page.locator(byTestId(TID.filterChecked))).toHaveAttribute('aria-pressed', 'true');
     expect(await listedWorktrees(page)).toEqual([a]);
   });
 
-  for (const [name, tid] of [
-    ['"Starred"', TID.filterChecked],
-    ['"Open"', TID.filterOpen],
-  ] as const) {
-    test(`switching to a repo with another setting shows ${name} without animating it; a click animates`, async ({ hub, page }) => {
-      const { repo } = makeRepoWith(hub, 'app', []);
-      const second = makeRepoWith(hub, 'second', []);
-      hub.writeRepos([repo, second.repo]);
-      await openUi(hub, page);
-      // Long transitions, so a running one is still running when checked.
-      await page.addStyleTag({ content: '* , *::before, *::after { transition-duration: 10s !important; }' });
-      const toggle = page.locator(byTestId(tid));
-      const animating = (): Promise<boolean> =>
-        toggle.evaluate((input) => input.getAnimations({ subtree: true }).some((a) => a.playState === 'running'));
+  test('switching to a repo with another setting shows "Open" without animating it; a click animates', async ({ hub, page }) => {
+    const { repo } = makeRepoWith(hub, 'app', []);
+    const second = makeRepoWith(hub, 'second', []);
+    hub.writeRepos([repo, second.repo]);
+    await openUi(hub, page);
+    // Long transitions, so a running one is still running when checked.
+    await page.addStyleTag({ content: '* , *::before, *::after { transition-duration: 10s !important; }' });
+    const toggle = page.locator(byTestId(TID.filterOpen));
+    const animating = (): Promise<boolean> =>
+      toggle.evaluate((input) => input.getAnimations({ subtree: true }).some((a) => a.playState === 'running'));
 
-      await toggle.check();
-      expect(await animating()).toBe(true);
+    await toggle.check();
+    expect(await animating()).toBe(true);
 
-      await selectRepo(page, second.repo);
-      await expect(toggle).not.toBeChecked();
-      expect(await animating()).toBe(false);
-      await selectRepo(page, repo);
-      await expect(toggle).toBeChecked();
-      expect(await animating()).toBe(false);
-    });
+    await selectRepo(page, second.repo);
+    await expect(toggle).not.toBeChecked();
+    expect(await animating()).toBe(false);
+    await selectRepo(page, repo);
+    await expect(toggle).toBeChecked();
+    expect(await animating()).toBe(false);
+  });
 
-    test(`a click does not animate ${name} when reduced motion is preferred`, async ({ hub, page }) => {
-      const { repo } = makeRepoWith(hub, 'app', []);
-      hub.writeRepos([repo]);
-      await page.emulateMedia({ reducedMotion: 'reduce' });
-      await openUi(hub, page);
-      await page.addStyleTag({ content: '* , *::before, *::after { transition-duration: 10s !important; }' });
-      const toggle = page.locator(byTestId(tid));
+  test('a click does not animate "Open" when reduced motion is preferred', async ({ hub, page }) => {
+    const { repo } = makeRepoWith(hub, 'app', []);
+    hub.writeRepos([repo]);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openUi(hub, page);
+    await page.addStyleTag({ content: '* , *::before, *::after { transition-duration: 10s !important; }' });
+    const toggle = page.locator(byTestId(TID.filterOpen));
 
-      await toggle.check();
-      expect(await toggle.evaluate((input) => input.getAnimations({ subtree: true }).length)).toBe(0);
-    });
-  }
+    await toggle.check();
+    expect(await toggle.evaluate((input) => input.getAnimations({ subtree: true }).length)).toBe(0);
+  });
+
+  test('switching to a repo with another setting shows "Starred" without a transition', async ({ hub, page }) => {
+    const { repo } = makeRepoWith(hub, 'app', []);
+    const second = makeRepoWith(hub, 'second', []);
+    hub.writeRepos([repo, second.repo]);
+    await openUi(hub, page);
+    await page.addStyleTag({ content: '* , *::before, *::after { transition-duration: 10s !important; }' });
+    const toggle = page.locator(byTestId(TID.filterChecked));
+    const animating = (): Promise<boolean> =>
+      toggle.evaluate((el) => el.getAnimations({ subtree: true }).some((a) => a.playState === 'running'));
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+
+    await selectRepo(page, second.repo);
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    expect(await animating()).toBe(false);
+    await selectRepo(page, repo);
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    expect(await animating()).toBe(false);
+  });
+
+  test('"Starred" is a glyph toggle: an outline star in the muted colour, then a filled star in the star colour, pressed', async ({
+    hub,
+    page,
+  }) => {
+    const { repo } = makeRepoWith(hub, 'app', []);
+    hub.writeRepos([repo]);
+    await openUi(hub, page);
+    const toggle = page.locator(byTestId(TID.filterChecked));
+    const background = (): Promise<string> => toggle.evaluate((el) => getComputedStyle(el).backgroundColor);
+    const glyph = (): Promise<string> =>
+      toggle.evaluate((el) => [...el.querySelectorAll('svg path')].map((p) => p.getAttribute('d')).join(' '));
+    expect(await toggle.evaluate((el) => el.tagName)).toBe('BUTTON');
+    expect((await toggle.innerText()).trim()).toBe('');
+    await expect(toggle.locator('svg')).toHaveCount(1);
+    await expect(toggle).toHaveAttribute('title', 'Show starred worktrees only');
+    await expect(toggle).toHaveAttribute('aria-label', 'Show starred worktrees only');
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await expect.poll(() => colourOf(toggle)).toBe(MUTED);
+    const outline = await glyph();
+    const off = await background();
+
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(() => colourOf(toggle)).toBe(STAR);
+    await expect.poll(background).not.toBe(off);
+    expect(await glyph()).not.toBe(outline);
+  });
 
   test('the selected worktree stays listed and selected when unchecked under "checked only"', async ({ hub, page, wire }) => {
     const { repo, worktrees } = makeRepoWith(hub, 'app', ['a', 'b']);
@@ -346,7 +391,7 @@ test.describe('checked filter', () => {
     // Until the daemon confirms, a re-render shows the stored (unchecked) state again.
     await expect.poll(() => echoed(a, true, start) && echoed(b, true, start)).toBe(true);
     await selectWorktree(page, b);
-    await page.locator(byTestId(TID.filterChecked)).check();
+    await page.locator(byTestId(TID.filterChecked)).click();
     await expect.poll(async () => (await listedWorktrees(page)).sort()).toEqual([a, b].sort());
 
     const from = wire.markReceived();
@@ -363,7 +408,7 @@ test.describe('checked filter', () => {
     hub.writeRepos([repo]);
     await openUi(hub, page);
     await selectWorktree(page, repo);
-    await page.locator(byTestId(TID.filterChecked)).check();
+    await page.locator(byTestId(TID.filterChecked)).click();
     await expect.poll(() => listedWorktrees(page)).toEqual([repo]);
 
     const client = await watcher(hub, repo);
@@ -376,7 +421,7 @@ test.describe('checked filter', () => {
 
 test.describe('"Open" filter', () => {
   const openSwitch = (page: Page): Locator => page.locator(byTestId(TID.filterOpen));
-  const starredSwitch = (page: Page): Locator => page.locator(byTestId(TID.filterChecked));
+  const starredToggle = (page: Page): Locator => page.locator(byTestId(TID.filterChecked));
   const sortedListed = async (page: Page): Promise<string[]> => (await listedWorktrees(page)).sort();
   const selectedEntry = (page: Page, path: string): Promise<void> =>
     expect(page.locator(worktreeEntry(path))).toHaveAttribute('aria-selected', 'true');
@@ -397,13 +442,8 @@ test.describe('"Open" filter', () => {
     await expect(openSwitch(page)).toHaveAttribute('aria-label', 'Show only worktrees with open terminals');
     await expect(openLabel).toHaveAttribute('title', 'Show only worktrees with open terminals');
     await expect(openLabel).toHaveText('Open');
-    // Directly after "Starred".
-    expect(
-      await starredSwitch(page).evaluate(
-        (input, open) => input.closest('label')?.nextElementSibling === open.closest('label'),
-        await openSwitch(page).elementHandle(),
-      ),
-    ).toBe(true);
+    // "Starred" follows it.
+    expect(await headerControls(page)).toEqual([TID.worktreeSearch, TID.filterOpen, TID.filterChecked, TID.filterSession]);
     const client = await watcher(hub, repo);
     await runIn(client, a, COMMANDS.ticker);
     await runIn(client, b, COMMANDS.ring);
@@ -439,7 +479,7 @@ test.describe('"Open" filter', () => {
     await expect(page.locator(checkbox(a))).toBeChecked();
     await selectWorktree(page, d);
 
-    await starredSwitch(page).check();
+    await starredToggle(page).click();
     await openSwitch(page).check();
     await expect.poll(() => sortedListed(page)).toEqual([a, d].sort());
   });
@@ -531,7 +571,7 @@ test.describe('"Open" filter', () => {
       localStorage.setItem('wtd.filters', JSON.stringify({ [k]: 'checked' }));
     }, key);
     await page.reload();
-    await expect(starredSwitch(page)).toBeChecked();
+    await expect(starredToggle(page)).toHaveAttribute('aria-pressed', 'true');
     await expect(openSwitch(page)).not.toBeChecked();
 
     const client = await watcher(hub, repo);
@@ -545,19 +585,19 @@ test.describe('"Open" filter', () => {
     expect(await storedRecord(page, 'wtd.filters')).toEqual({ [key]: 'checked' });
 
     await page.reload();
-    await expect(starredSwitch(page)).toBeChecked();
+    await expect(starredToggle(page)).toHaveAttribute('aria-pressed', 'true');
     await expect(openSwitch(page)).toBeChecked();
     await expect.poll(() => listedWorktrees(page)).toEqual([a]);
 
     await selectRepo(page, second.repo);
-    await expect(starredSwitch(page)).not.toBeChecked();
+    await expect(starredToggle(page)).toHaveAttribute('aria-pressed', 'false');
     await expect(openSwitch(page)).not.toBeChecked();
 
     await selectRepo(page, repo);
     await openSwitch(page).uncheck();
-    await expect(starredSwitch(page)).toBeChecked();
+    await expect(starredToggle(page)).toHaveAttribute('aria-pressed', 'true');
     await page.reload();
-    await expect(starredSwitch(page)).toBeChecked();
+    await expect(starredToggle(page)).toHaveAttribute('aria-pressed', 'true');
     await expect(openSwitch(page)).not.toBeChecked();
     await expect.poll(() => listedWorktrees(page)).toEqual([a]);
   });
@@ -569,8 +609,9 @@ test.describe('"Open" filter', () => {
     await openUi(hub, page);
     const knob = (toggle: Locator): Promise<string> => toggle.evaluate((input) => getComputedStyle(input, '::after').backgroundColor);
     const off = await knob(openSwitch(page));
-    await starredSwitch(page).check();
-    const star = await knob(starredSwitch(page));
+    await starredToggle(page).click();
+    await expect(starredToggle(page)).toHaveAttribute('aria-pressed', 'true');
+    const star = await colourOf(starredToggle(page));
     await openSwitch(page).check();
     const on = await knob(openSwitch(page));
 
@@ -580,7 +621,7 @@ test.describe('"Open" filter', () => {
       expect(on).not.toBe(taken);
   });
 
-  test('at the minimum sidebar width in an OpenSpec repo the search, both switches and the five change filters lie wholly inside the sidebar and work', async ({
+  test('at the minimum sidebar width in an OpenSpec repo the search, both switches, the session log toggle and the five change filters lie wholly inside the sidebar and work', async ({
     hub,
     page,
   }) => {
@@ -596,7 +637,14 @@ test.describe('"Open" filter', () => {
     const sidebar = await boxOf(page.getByRole('navigation'));
     const search = page.locator(byTestId(TID.worktreeSearch));
 
-    for (const control of [search, starredSwitch(page), openSwitch(page), ...CHANGE_FILTERS.map((f) => changeFilter(page, f.kind))]) {
+    const session = page.locator(byTestId(TID.filterSession));
+    for (const control of [
+      search,
+      openSwitch(page),
+      starredToggle(page),
+      session,
+      ...CHANGE_FILTERS.map((f) => changeFilter(page, f.kind)),
+    ]) {
       const box = await boxOf(control);
       expect(box.width).toBeGreaterThan(0);
       expect(box.height).toBeGreaterThan(0);
@@ -608,12 +656,14 @@ test.describe('"Open" filter', () => {
     await search.click();
     await page.keyboard.type('ma');
     await expect(search).toHaveValue('ma');
-    await starredSwitch(page).click();
-    await expect(starredSwitch(page)).toBeChecked();
+    await starredToggle(page).click();
+    await expect(starredToggle(page)).toHaveAttribute('aria-pressed', 'true');
     await expect(openSwitch(page)).not.toBeChecked();
     await openSwitch(page).click();
     await expect(openSwitch(page)).toBeChecked();
-    await expect(starredSwitch(page)).toBeChecked();
+    await expect(starredToggle(page)).toHaveAttribute('aria-pressed', 'true');
+    await session.click();
+    await expect(session).toHaveAttribute('aria-pressed', 'true');
     for (const { kind } of CHANGE_FILTERS) {
       await changeFilter(page, kind).click();
       await expect(changeFilter(page, kind)).toHaveAttribute('aria-pressed', 'true');
@@ -666,7 +716,7 @@ test.describe('default selection', () => {
     await client.ok({ t: 'setChecked', worktree: b, checked: true });
     await client.ok({ t: 'setChecked', worktree: c, checked: true });
     await expect(page.locator(checkbox(c))).toBeChecked();
-    await page.locator(byTestId(TID.filterChecked)).check();
+    await page.locator(byTestId(TID.filterChecked)).click();
     await selectedEntry(page, b);
 
     const from = wire.markReceived();
@@ -721,7 +771,7 @@ test.describe('sidebar header', () => {
     await expect(page.locator(worktreeEntry(repo))).toBeVisible();
     expect(await headerText(page)).not.toContain('Worktrees');
     expect(await firstInHeader(page)).toBe(TID.worktreeSearch);
-    expect(await headerControls(page)).toEqual([TID.worktreeSearch, TID.filterChecked, TID.filterOpen]);
+    expect(await headerControls(page)).toEqual([TID.worktreeSearch, TID.filterOpen, TID.filterChecked, TID.filterSession]);
   });
 });
 
@@ -759,12 +809,12 @@ test.describe('change filters', () => {
   const glyphOf = (locator: Locator): Promise<string> =>
     locator.evaluate((el) => [...el.querySelectorAll('svg path')].map((p) => p.getAttribute('d') ?? '').join(' '));
 
-  test('are shown after "Open", in order and all off, in a repo with OpenSpec and no change', async ({ hub, page }) => {
+  test('are shown after the session log toggle, in order and all off, in a repo with OpenSpec and no change', async ({ hub, page }) => {
     const repo = openspecRepo(join(hub.dir, 'repos'), 'app');
     hub.writeRepos([repo]);
     await openUi(hub, page);
     await expect(changeFilters(page)).toHaveCount(5);
-    expect(await headerControls(page)).toEqual([TID.worktreeSearch, TID.filterChecked, TID.filterOpen, ...FIVE]);
+    expect(await headerControls(page)).toEqual([TID.worktreeSearch, TID.filterOpen, TID.filterChecked, TID.filterSession, ...FIVE]);
     for (const { kind } of CHANGE_FILTERS) await expect(changeFilter(page, kind)).toHaveAttribute('aria-pressed', 'false');
   });
 
@@ -777,7 +827,7 @@ test.describe('change filters', () => {
     await expect(page.locator(byTestId(TID.filterOpen))).toBeVisible();
     await expect.poll(() => withoutOpenspec(wire, repo, from)).toBe(true);
     await expect(changeFilters(page)).toHaveCount(0);
-    expect(await headerControls(page)).toEqual([TID.worktreeSearch, TID.filterChecked, TID.filterOpen]);
+    expect(await headerControls(page)).toEqual([TID.worktreeSearch, TID.filterOpen, TID.filterChecked, TID.filterSession]);
   });
 
   test('show only a glyph, with their hover text as title and accessible name', async ({ hub, page }) => {
@@ -883,7 +933,7 @@ test.describe('change filters', () => {
     ]);
 
     await changeFilter(page, 'archived').click();
-    await page.locator(byTestId(TID.filterChecked)).check();
+    await page.locator(byTestId(TID.filterChecked)).click();
     await page.locator(byTestId(TID.worktreeSearch)).fill('feat');
     await expect.poll(() => sortedListed(page)).toEqual([repo, a].sort());
   });
@@ -1107,7 +1157,7 @@ test.describe('name search', () => {
     await page.locator(checkbox(other)).check();
     await page.locator(byTestId(TID.worktreeSearch)).fill('feat');
     await expect.poll(async () => (await listedWorktrees(page)).sort()).toEqual([a, b].sort());
-    await page.locator(byTestId(TID.filterChecked)).check();
+    await page.locator(byTestId(TID.filterChecked)).click();
     await expect.poll(() => listedWorktrees(page)).toEqual([a]);
   });
 });

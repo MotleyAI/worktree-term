@@ -181,7 +181,7 @@ test.describe('repo tabs by origin', () => {
     writeHubConfig(hub, { repos: [app] });
     await openUi(hub, page);
     await expect(page.locator(worktreeEntry(app))).toBeVisible();
-    await page.locator(byTestId(TID.filterChecked)).check();
+    await page.locator(byTestId(TID.filterChecked)).click();
 
     await stopHub(hub);
     writeHubConfig(hub, { repos: [app2, app] });
@@ -189,7 +189,7 @@ test.describe('repo tabs by origin', () => {
     await page.reload();
     await expect(tabs(page)).toHaveText(['app-2']);
     await expect(page.locator(groupTab(app))).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator(byTestId(TID.filterChecked))).toBeChecked();
+    await expect(page.locator(byTestId(TID.filterChecked))).toHaveAttribute('aria-pressed', 'true');
   });
 });
 

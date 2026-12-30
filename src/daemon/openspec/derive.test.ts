@@ -26,6 +26,8 @@ interface World {
   /** Each remote's default branch, the target of `refs/remotes/<r>/HEAD`. */
   heads: Map<string, string>;
   config: Map<string, string>;
+  /** The configured remotes' names. */
+  remotes: string[];
   /** Paths whose content differs between HEAD and the push ref. */
   differs: string[];
   gitDir: string;
@@ -87,18 +89,46 @@ const holds = (spec: string): boolean => {
 const pushRemote = (): string =>
   world.config.get(`branch.${BRANCH}.pushRemote`) ?? world.config.get('remote.pushDefault') ?? world.config.get(`branch.${BRANCH}.remote`) ?? '';
 
+/** The branch, every remote-tracking branch and every remote's HEAD, as `for-each-ref` lists those under its patterns. */
 const forEachRef = (args: readonly string[]): RunOutcome => {
   const format = args.find((a) => a.startsWith('--format='))?.slice('--format='.length) ?? '%(refname)';
-  const line = format
-    .replaceAll('%(push:remotename)', pushRemote())
-    .replaceAll('%(upstream:remotename)', world.config.get(`branch.${BRANCH}.remote`) ?? '')
-    .replaceAll('%(push)', world.push)
-    .replaceAll('%(refname)', `refs/heads/${BRANCH}`)
-    .replaceAll('%(objectname)', shaOf('HEAD'));
-  return exit(0, `${line}\n`);
+  const patterns = args.slice(1).filter((a) => !a.startsWith('-'));
+  const local = `refs/heads/${BRANCH}`;
+  const remoteHeads = [...world.heads].filter(([, target]) => world.refs.has(target)).map(([remote]) => `refs/remotes/${remote}/HEAD`);
+  const refs = [local, ...[...world.refs.keys()].filter((ref) => ref.startsWith('refs/remotes/')), ...remoteHeads].filter(
+    (ref) => patterns.length === 0 || patterns.some((p) => ref === p || ref.startsWith(`${p.replace(/\/$/, '')}/`)),
+  );
+  const line = (ref: string): string =>
+    format
+      .replaceAll('%00', '\0')
+      .replaceAll('%(push:remotename)', ref === local ? pushRemote() : '')
+      .replaceAll('%(upstream:remotename)', ref === local ? (world.config.get(`branch.${BRANCH}.remote`) ?? '') : '')
+      .replaceAll('%(push)', ref === local ? world.push : '')
+      .replaceAll('%(refname)', ref)
+      .replaceAll('%(objectname)', shaOf(ref === local ? 'HEAD' : ref));
+  return exit(0, refs.map((ref) => `${line(ref)}\n`).join(''));
+};
+
+/** A config key as git prints it: section and variable in lower case. */
+const printedKey = (key: string): string => {
+  const first = key.indexOf('.');
+  const last = key.lastIndexOf('.');
+  return key.slice(0, first).toLowerCase() + key.slice(first, last) + key.slice(last).toLowerCase();
+};
+
+/** Every entry whose key matches the pattern, each remote having a URL. */
+const configRegexp = (args: readonly string[]): RunOutcome => {
+  const pattern = new RegExp(args.filter((a) => !a.startsWith('-')).at(-1) ?? '');
+  const entries = [...world.remotes.map((r): [string, string] => [`remote.${r}.url`, `https://example.com/${r}.git`]), ...world.config]
+    .map(([key, value]): [string, string] => [printedKey(key), value])
+    .filter(([key]) => pattern.test(key));
+  if (entries.length === 0) return exit(1);
+  const nul = args.includes('-z');
+  return exit(0, entries.map(([key, value]) => (nul ? `${key}\n${value}\0` : `${key} ${value}\n`)).join(''));
 };
 
 const config = (args: readonly string[]): RunOutcome => {
+  if (args.includes('--get-regexp')) return configRegexp(args);
   const key = args.find((a) => /^(branch|remote|push)\./.test(a));
   if (key === undefined) return unscripted(args);
   const value = world.config.get(key);
@@ -123,6 +153,13 @@ const revParse = (args: readonly string[]): RunOutcome => {
     else if (arg === '--show-toplevel') lines.push(wt);
   }
   return lines.length === 0 ? unscripted(args) : exit(0, `${lines.join('\n')}\n`);
+};
+
+const mergeBase = (args: readonly string[]): RunOutcome => {
+  const revs = args.slice(1).filter((a) => !a.startsWith('-'));
+  const resolved = revs.map(resolve);
+  const base = resolved.find((ref) => ref !== null && ref !== 'HEAD');
+  return revs.length < 2 || resolved.includes(null) ? exit(1) : exit(0, `${shaOf(base ?? 'HEAD')}\n`);
 };
 
 const symbolicRef = (args: readonly string[]): RunOutcome => {
@@ -210,6 +247,7 @@ const run: Runner = (command, args, options) => {
     'for-each-ref': () => forEachRef(rest),
     config: () => config(rest),
     'rev-parse': () => revParse(rest),
+    'merge-base': () => mergeBase(rest),
     'symbolic-ref': () => symbolicRef(rest),
     'show-ref': () => showRef(rest),
     'ls-tree': () => lsTree(rest),
@@ -275,6 +313,7 @@ beforeEach(() => {
       [`branch.${BRANCH}.remote`, 'origin'],
       [`branch.${BRANCH}.merge`, `refs/heads/${BRANCH}`],
     ]),
+    remotes: ['origin', 'fork', 'up', 'mine'],
     differs: [],
     gitDir: admin,
     commonDir: join(root, 'repo', '.git'),
@@ -421,7 +460,7 @@ describe('with a push ref', () => {
   });
 });
 
-describe('triangular simple push, which git resolves to no push ref', () => {
+describe('a push ref git does not resolve', () => {
   const FORK_REF = `refs/remotes/fork/${BRANCH}`;
 
   beforeEach(() => {
@@ -445,17 +484,18 @@ describe('triangular simple push, which git resolves to no push ref', () => {
     expect(await stateOf()).toBe('unpushed');
   });
 
-  it.each(['nothing', 'upstream', 'current', 'matching'])('takes nothing in its place with push.default %s', async (mode) => {
+  it.each(['nothing', 'upstream', 'current', 'matching'])('takes the push remote’s branch with push.default %s too', async (mode) => {
     world.config.set('push.default', mode);
-    expect(await stateOf()).toBe('unpushed');
-    expect(callsOf('diff')).toEqual([]);
+    expect(await stateOf()).toBe('archived');
+    expect(callsOf('diff')[0]?.args.some((a) => a.split(/\.{2,3}/).some((r) => resolve(r) === FORK_REF))).toBe(true);
   });
 
-  it('takes nothing in its place when the push remote is the upstream’s', async () => {
+  it('takes the branch of its own name on the upstream’s remote when that is the push remote', async () => {
+    const originRef = `refs/remotes/origin/${BRANCH}`;
     world.config.delete(`branch.${BRANCH}.pushRemote`);
-    world.refs.set(`refs/remotes/origin/${BRANCH}`, [ARCHIVED_PATH]);
-    expect(await stateOf()).toBe('unpushed');
-    expect(callsOf('diff')).toEqual([]);
+    world.refs.set(originRef, [ARCHIVED_PATH]);
+    expect(await stateOf()).toBe('archived');
+    expect(callsOf('diff')[0]?.args.some((a) => a.split(/\.{2,3}/).some((r) => resolve(r) === originRef))).toBe(true);
   });
 });
 

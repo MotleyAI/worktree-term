@@ -15,7 +15,7 @@ import { dropPosition, pickerKey, presetFromForm } from './picker.js';
 import { droppedTabOrder, hostPath, type RepoGroup } from './groups.js';
 import { rowPill, type Pill } from './pills.js';
 import { rowSession, sessionHover } from './sessions.js';
-import { rowKey, SIDEBAR_WIDTH, type FilterSwitch, type SidebarRow } from './sidebar.js';
+import { rowHolder, rowKey, SIDEBAR_WIDTH, type FilterSwitch, type SidebarRow } from './sidebar.js';
 import {
   hasPaneHeaders,
   MAX_TAB_NAME,
@@ -1890,10 +1890,7 @@ const ChangeFilters = ({ view }: { view: View }) => {
 /** Each row's hover path, terminals, pull request, change, Claude session and pill, from the member of the selected tab holding it. */
 const rowDetails = (client: HubClient, view: View, row: SidebarRow) => {
   const members = view.memberStates.value;
-  const holder = members.find(
-    ({ host, state }) =>
-      host === row.host && (state.worktrees.some((w) => w.path === row.path) || state.terminals.some((t) => t.worktree === row.path)),
-  );
+  const holder = rowHolder(members, row);
   const host = client.store.hosts.value.find((h) => h.idx === row.host);
   const tab = view.tab.value;
   return {

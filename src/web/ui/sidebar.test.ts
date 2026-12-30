@@ -13,6 +13,7 @@ import {
   parseChangeFilters,
   parseSidebarWidth,
   removalReasons,
+  rowHolder,
   rowKey,
   searchOf,
   SIDEBAR_WIDTH,
@@ -358,6 +359,33 @@ describe('defaultWorktree', () => {
     const entries = [entry('/a', false), entry('/b', true), entry('/c', false, true)];
     expect(defaultWorktree(entries.slice(0, 2), OPEN)).toBe('/a');
     expect(defaultWorktree(entries, STARRED_OPEN)).toBe('/a');
+  });
+});
+
+describe('rowHolder', () => {
+  const holding = (name: string, host: number, worktrees: readonly Worktree[], terminals: readonly Terminal[] = []) => ({
+    name,
+    host,
+    state: { worktrees, terminals },
+  });
+
+  it('gives the member on the row’s host listing its worktree', () => {
+    const members = [holding('remote', 1, [feature]), holding('local', 0, [feature])];
+    expect(rowHolder(members, { host: 0, path: feature.path })?.name).toBe('local');
+  });
+
+  it('prefers the member listing the worktree over an earlier one with only a terminal there', () => {
+    const members = [holding('stale', 0, [main], [terminal(1, feature.path)]), holding('live', 0, [feature])];
+    expect(rowHolder(members, { host: 0, path: feature.path })?.name).toBe('live');
+  });
+
+  it('gives the member with a terminal at a gone row’s path', () => {
+    const members = [holding('other', 0, [main]), holding('gone', 0, [main], [terminal(1, '/r/gone')])];
+    expect(rowHolder(members, { host: 0, path: '/r/gone' })?.name).toBe('gone');
+  });
+
+  it('gives none when no member on the host holds the path', () => {
+    expect(rowHolder([holding('remote', 1, [feature])], { host: 0, path: feature.path })).toBeUndefined();
   });
 });
 

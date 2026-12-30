@@ -44,6 +44,7 @@ import {
   parseChangeFilters,
   parseSidebarWidth,
   removalReasons,
+  rowHolder,
   searchOf,
   visibleRows,
   withChangeFilter,
@@ -387,14 +388,7 @@ export class View {
   readonly current = computed<{ host: number; repo: string } | null>(() => {
     const row = this.worktree.value;
     const states = this.memberStates.value;
-    const holding =
-      row === null
-        ? undefined
-        : states.find(
-            ({ host, state }) =>
-              host === row.host &&
-              (state.worktrees.some((w) => w.path === row.path) || state.terminals.some((t) => t.worktree === row.path)),
-          );
+    const holding = row === null ? undefined : rowHolder(states, row);
     const member = (holding ?? states[0])?.member ?? this.tab.value?.members[0];
     return member === undefined ? null : { host: member.host, repo: member.repo };
   });

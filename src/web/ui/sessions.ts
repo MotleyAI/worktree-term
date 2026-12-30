@@ -1,4 +1,5 @@
 import type { ClaudeSession, MemoryLimits, Preset, Terminal, Worktree } from '../../protocol/index.js';
+import { rowHolder } from './sidebar.js';
 
 const RESUME = '--continue';
 
@@ -26,13 +27,7 @@ export const hasSessionLog = (
     state: { worktrees: readonly Worktree[]; terminals: readonly Terminal[]; sessions: readonly ClaudeSession[] };
   }[],
   row: { host: number; path: string },
-): boolean => {
-  const holder = members.find(
-    ({ host, state }) =>
-      host === row.host && (state.worktrees.some((w) => w.path === row.path) || state.terminals.some((t) => t.worktree === row.path)),
-  );
-  return holder?.state.sessions.some((s) => s.worktree === row.path) ?? false;
-};
+): boolean => rowHolder(members, row)?.state.sessions.some((s) => s.worktree === row.path) ?? false;
 
 const pad = (n: number): string => String(n).padStart(2, '0');
 

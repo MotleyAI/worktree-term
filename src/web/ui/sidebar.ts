@@ -193,6 +193,18 @@ export const rowKey = (row: RowId): string => `${String(row.host)}\n${row.path}`
 
 const sameRow = (a: RowId, b: RowId | null): boolean => b !== null && a.host === b.host && a.path === b.path;
 
+/** The member holding a row: on its host, the one listing its worktree, else (a gone row) one with a terminal there. */
+export const rowHolder = <M extends { host: number; state: { worktrees: readonly Worktree[]; terminals: readonly Terminal[] } }>(
+  members: readonly M[],
+  row: RowId,
+): M | undefined => {
+  const onHost = members.filter(({ host }) => host === row.host);
+  return (
+    onHost.find(({ state }) => state.worktrees.some((w) => w.path === row.path)) ??
+    onHost.find(({ state }) => state.terminals.some((t) => t.worktree === row.path))
+  );
+};
+
 /** The rows of a group's members in member order, each member's entries in `sidebarEntries` order. */
 export const groupRows = (members: readonly { host: number; state: Parameters<typeof sidebarEntries>[0] }[]): SidebarRow[] =>
   members.flatMap(({ host, state }) => sidebarEntries(state).map((entry) => ({ ...entry, host })));

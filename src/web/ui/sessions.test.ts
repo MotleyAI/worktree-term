@@ -126,6 +126,11 @@ describe('hasSessionLog', () => {
     expect(hasSessionLog(members, at(0))).toBe(false);
   });
 
+  it('prefers the repo listing the worktree over one holding only a terminal at its path', () => {
+    const members = [member(0, { worktrees: [], terminals: [terminal()], sessions: [] }), member(0)];
+    expect(hasSessionLog(members, at(0))).toBe(true);
+  });
+
   it('is false for an unknown host', () => {
     expect(hasSessionLog([member(0)], at(2))).toBe(false);
   });

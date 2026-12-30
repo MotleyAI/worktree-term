@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { prStatusSchema, type PrStatus, type Worktree } from '../../protocol/index.js';
+import { CONFIG, FOR_EACH_REF, parseConfig, parseRefs, pushTarget, type PushTarget } from '../remotes/index.js';
 import type { Runner, RunOutcome } from './run.js';
 
 /** Why a refresh failed; it keeps the last statuses. */
@@ -313,81 +314,15 @@ type Step<T> = { ok: true; value: T } | { ok: false; outcome: FetchOutcome };
 
 const EMPTY: FetchOutcome = { ok: true, prs: [] };
 
-const HEADS = 'refs/heads/';
-const FOR_EACH_REF = ['for-each-ref', '--format=%(refname)%00%(push:remotename)', 'refs/heads'];
-const CONFIG = ['config', '-z', '--get-regexp', String.raw`^(push\.default|branch\..*\.(merge|remote))$`];
-/** `push.default` modes under which `git push` sends a branch to its upstream's name. */
-const TO_UPSTREAM = new Set(['upstream', 'tracking']);
-
-const refLine = z.tuple([z.string().startsWith(HEADS), z.string()]);
-const configEntry = z.tuple([z.string().regex(/^(?:push\.default|branch\..+\.(?:merge|remote))$/), z.string()]);
-
-interface GitConfig {
-  pushDefault?: string;
-  merges: Map<string, string[]>;
-  /** `branch.<b>.remote`, read from config since `%(upstream:remotename)` is empty when no fetch refspec maps the merge ref. */
-  remotes: Map<string, string>;
-}
-
-/** Each local branch's push remote (empty when unset), or null when malformed. */
-const parseRefs = (output: string): Map<string, string> | null => {
-  const pushRemotes = new Map<string, string>();
-  for (const line of output.split('\n')) {
-    if (line === '') continue;
-    const parsed = refLine.safeParse(line.split('\0'));
-    if (!parsed.success) return null;
-    const [refname, push] = parsed.data;
-    pushRemotes.set(refname.slice(HEADS.length), push);
-  }
-  return pushRemotes;
-};
-
-/** `push.default` and each branch's merge values and remote, or null when malformed. */
-const parseConfig = (output: string): GitConfig | null => {
-  const config: GitConfig = { merges: new Map(), remotes: new Map() };
-  for (const entry of output.split('\0')) {
-    if (entry === '') continue;
-    const newline = entry.indexOf('\n');
-    const parsed = configEntry.safeParse(newline < 0 ? [entry] : [entry.slice(0, newline), entry.slice(newline + 1)]);
-    if (!parsed.success) return null;
-    const [key, value] = parsed.data;
-    if (key === 'push.default') {
-      config.pushDefault = value;
-    } else if (key.endsWith('.remote')) {
-      config.remotes.set(key.slice('branch.'.length, -'.remote'.length), value);
-    } else {
-      const branch = key.slice('branch.'.length, -'.merge'.length);
-      config.merges.set(branch, [...(config.merges.get(branch) ?? []), value]);
-    }
-  }
-  return config;
-};
-
-/** Where a local branch is pushed: a remote and the branch's name there. */
-interface PushTarget {
-  remote: string;
-  branch: string;
-}
-
-/** Where local `branch` is pushed, given its push remote as git resolves it (empty for `origin`). */
-const pushTarget = (branch: string, push: string | undefined, config: GitConfig): PushTarget => {
-  const remote = push === undefined || push === '' ? 'origin' : push;
-  const merges = config.merges.get(branch) ?? [];
-  const [merge] = merges;
-  const toUpstream = config.pushDefault !== undefined && TO_UPSTREAM.has(config.pushDefault) && config.remotes.get(branch) === remote;
-  const pushed = toUpstream && merges.length === 1 && merge?.startsWith(HEADS) === true ? merge.slice(HEADS.length) : branch;
-  return { remote, branch: pushed };
-};
-
 /** The push target of each worktree's local branch, or null when git's output is malformed. */
-const pushTargets = (worktrees: readonly Worktree[], refs: string, configOutput: string): Map<string, PushTarget> | null => {
-  const pushRemotes = parseRefs(refs);
+const pushTargets = (worktrees: readonly Worktree[], refsOutput: string, configOutput: string): Map<string, PushTarget> | null => {
+  const refs = parseRefs(refsOutput);
   const config = parseConfig(configOutput);
-  if (pushRemotes === null || config === null) return null;
+  if (refs === null || config === null) return null;
   const targets = new Map<string, PushTarget>();
   for (const { branch, bare } of worktrees) {
     if (branch === null || bare || targets.has(branch)) continue;
-    targets.set(branch, pushTarget(branch, pushRemotes.get(branch), config));
+    targets.set(branch, pushTarget(branch, { refs, config }));
   }
   return targets;
 };

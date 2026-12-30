@@ -330,15 +330,6 @@ input:focus-visible,
   transform: translateX(12px);
 }
 
-.filter-checked input:checked {
-  border-color: #a87c1f;
-  background: #6b501b;
-}
-
-.filter-checked input:checked::after {
-  background: var(--star);
-}
-
 .filter-open input:checked {
   border-color: #7d5bc4;
   background: #4a3870;
@@ -348,6 +339,8 @@ input:focus-visible,
   background: var(--open);
 }
 
+/* "Starred" and the session log toggle, closer to each other than to the other controls. */
+.filter-pair,
 .change-filters {
   display: flex;
   flex: none;
@@ -355,7 +348,8 @@ input:focus-visible,
   gap: 2px;
 }
 
-.change-filter {
+/* No transition: switching tabs shows each tab's setting at once. */
+.glyph-toggle {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -364,36 +358,41 @@ input:focus-visible,
   padding: 0;
   color: var(--muted);
   border-radius: 4px;
+  transition: none;
 }
 
-.change-filter:hover:not(:disabled) {
+.glyph-toggle:hover:not(:disabled) {
   background: transparent;
   border-color: var(--border);
 }
 
-.change-filter[aria-pressed='true'],
-.change-filter[aria-pressed='true']:hover:not(:disabled) {
+.glyph-toggle[aria-pressed='true'],
+.glyph-toggle[aria-pressed='true']:hover:not(:disabled) {
   background: var(--panel-raised);
   border-color: #454c58;
 }
 
-.change-filter-blue[aria-pressed='true'] {
+.glyph-toggle-star[aria-pressed='true'] {
+  color: var(--star);
+}
+
+.glyph-toggle-blue[aria-pressed='true'] {
   color: #58a6ff;
 }
 
-.change-filter-amber[aria-pressed='true'] {
+.glyph-toggle-amber[aria-pressed='true'] {
   color: #d29922;
 }
 
-.change-filter-purple[aria-pressed='true'] {
+.glyph-toggle-purple[aria-pressed='true'] {
   color: #a371f7;
 }
 
-.change-filter-red[aria-pressed='true'] {
+.glyph-toggle-red[aria-pressed='true'] {
   color: #f85149;
 }
 
-.change-filter-text[aria-pressed='true'] {
+.glyph-toggle-text[aria-pressed='true'] {
   color: var(--text);
 }
 

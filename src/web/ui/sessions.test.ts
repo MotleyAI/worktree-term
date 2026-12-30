@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ClaudeSession, Preset, Terminal, Worktree } from '../../protocol/index.js';
-import { resumeCommand, rowSession, sessionHover } from './sessions.js';
+import { hasSessionLog, resumeCommand, rowSession, sessionHover } from './sessions.js';
 
 const PATH = '/r.wt/a';
 const OTHER = '/r.wt/b';
@@ -85,6 +85,54 @@ describe('rowSession', () => {
 
   it('gives none for an unknown host', () => {
     expect(rowSession([member(0)], row({ host: 2 }))).toBeNull();
+  });
+});
+
+describe('hasSessionLog', () => {
+  const at = (host: number, path = PATH) => ({ host, path });
+
+  it('is true for a worktree with an entry and no terminals', () => {
+    expect(hasSessionLog([member(0)], at(0))).toBe(true);
+  });
+
+  it('is true for a worktree with an entry and a terminal', () => {
+    expect(hasSessionLog([member(0, { terminals: [terminal()] })], at(0))).toBe(true);
+  });
+
+  it('is true for a prunable worktree with an entry', () => {
+    expect(hasSessionLog([member(0, { worktrees: [worktree(PATH, { prunable: true })] })], at(0))).toBe(true);
+  });
+
+  it('is true for a gone worktree, held by its terminal, with an entry', () => {
+    expect(hasSessionLog([member(0, { worktrees: [worktree(OTHER)], terminals: [terminal()] })], at(0))).toBe(true);
+  });
+
+  it('is false for a worktree without an entry', () => {
+    expect(hasSessionLog([member(0)], at(0, OTHER))).toBe(false);
+  });
+
+  it('is false while the repo has no entries, as before its first claudeSessions', () => {
+    expect(hasSessionLog([member(0, { sessions: [] })], at(0))).toBe(false);
+  });
+
+  it('looks up each of two rows at the same path on its own host', () => {
+    const members = [member(0, { sessions: [] }), member(1)];
+    expect(hasSessionLog(members, at(0))).toBe(false);
+    expect(hasSessionLog(members, at(1))).toBe(true);
+  });
+
+  it('looks only in the repo holding the row', () => {
+    const members = [member(0, { sessions: [] }), member(0, { worktrees: [worktree(OTHER)], sessions: [session()] })];
+    expect(hasSessionLog(members, at(0))).toBe(false);
+  });
+
+  it('prefers the repo listing the worktree over one holding only a terminal at its path', () => {
+    const members = [member(0, { worktrees: [], terminals: [terminal()], sessions: [] }), member(0)];
+    expect(hasSessionLog(members, at(0))).toBe(true);
+  });
+
+  it('is false for an unknown host', () => {
+    expect(hasSessionLog([member(0)], at(2))).toBe(false);
   });
 });
 

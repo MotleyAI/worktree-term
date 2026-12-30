@@ -1,4 +1,5 @@
 import type { ClaudeSession, MemoryLimits, Preset, Terminal, Worktree } from '../../protocol/index.js';
+import { rowHolder } from './sidebar.js';
 
 const RESUME = '--continue';
 
@@ -18,6 +19,15 @@ export const rowSession = (
   }
   return null;
 };
+
+/** Whether the repo holding the row on its host has a `claudeSessions` entry for its path, terminals, gone and prunable rows included. */
+export const hasSessionLog = (
+  members: readonly {
+    host: number;
+    state: { worktrees: readonly Worktree[]; terminals: readonly Terminal[]; sessions: readonly ClaudeSession[] };
+  }[],
+  row: { host: number; path: string },
+): boolean => rowHolder(members, row)?.state.sessions.some((s) => s.worktree === row.path) ?? false;
 
 const pad = (n: number): string => String(n).padStart(2, '0');
 

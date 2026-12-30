@@ -1065,6 +1065,295 @@ describe('View', () => {
     });
   });
 
+  describe('session log filter', () => {
+    const APP = '/r/app';
+    const B = '/r/app.w/b';
+    const C = '/r/app.w/c';
+    const D = '/r/app.w/d';
+    const GONE = '/r/app.w/gone';
+    const OTHER = '/r/other';
+    const KEY = `local:${APP}`;
+    const SESSIONS_KEY = 'wtd.sessionFilters';
+
+    /** Reports `repo` with worktrees `<repo>`, then `<repo>.w/b`, `c` and `d`. */
+    const state = (terminals: readonly Terminal[] = [], repo = APP): void => {
+      client.store.apply(0, {
+        t: 'repoState',
+        repo,
+        origin: null,
+        worktrees: [worktree(repo, true), ...['b', 'c', 'd'].map((w) => worktree(`${repo}.w/${w}`, false))],
+        terminals: [...terminals],
+        checked: [],
+        layouts: [],
+      });
+    };
+    /** A `claudeSessions` of `repo` with an entry for each of `paths`. */
+    const sessions = (paths: readonly string[], repo = APP, hostIdx = 0): void => {
+      client.store.apply(hostIdx, { t: 'claudeSessions', repo, sessions: paths.map((p) => ({ worktree: p, last: 0 })) });
+    };
+    const stored = (key: string): unknown => JSON.parse(localStorage.getItem(key) ?? 'null');
+    const listed = (): string[] => view.listed.value.map((e) => e.path);
+    const press = (code: 'ArrowUp' | 'ArrowDown'): boolean => view.handleKey(new TestKey(code, code, { altKey: true }), false);
+    const tabOf = (repo: string): (typeof view.tabs.value)[number] => {
+      const tab = view.tabs.value.find((t) => t.repo === repo);
+      if (tab === undefined) throw new Error(`no tab ${repo}`);
+      return tab;
+    };
+    const reopen = (): void => {
+      view = new View(client, manager);
+    };
+
+    beforeEach(() => {
+      vi.stubGlobal('requestAnimationFrame', () => 0);
+      client.store.hosts.value = [host(0, [APP, OTHER])];
+    });
+
+    it('is off in a tab without a stored setting, listing every worktree', () => {
+      state();
+      sessions([B]);
+      expect(view.sessionFilter.value).toBe(false);
+      expect(listed()).toEqual([APP, B, C, D]);
+    });
+
+    it('lists, while on, the worktrees with a session log, terminals or not, and the selected one', () => {
+      state([terminal(1, B), terminal(2, C)]);
+      sessions([B, D]);
+      view.setSessionFilter(true);
+      expect(view.sessionFilter.value).toBe(true);
+      expect(listed()).toEqual([APP, B, D]);
+      view.setSessionFilter(false);
+      expect(listed()).toEqual([APP, B, C, D]);
+    });
+
+    it('lists gone and prunable worktrees with a session log', () => {
+      client.store.apply(0, {
+        t: 'repoState',
+        repo: APP,
+        origin: null,
+        worktrees: [worktree(APP, true), { ...worktree(B, false), prunable: true }, worktree(C, false)],
+        terminals: [terminal(1, GONE)],
+        checked: [],
+        layouts: [],
+      });
+      sessions([B, GONE]);
+      view.setSessionFilter(true);
+      expect(listed()).toEqual([APP, B, GONE]);
+    });
+
+    it('lists only the selected worktree before the first claudeSessions, and the logged ones once it arrives', () => {
+      localStorage.setItem(SESSIONS_KEY, JSON.stringify({ [KEY]: 'session' }));
+      reopen();
+      state();
+      expect(view.rows.value.map((r) => r.path)).toEqual([APP, B, C, D]);
+      expect(listed()).toEqual([APP]);
+      sessions([C]);
+      expect(listed()).toEqual([APP, C]);
+    });
+
+    it('follows claudeSessions as they arrive', () => {
+      state();
+      view.setSessionFilter(true);
+      sessions([B]);
+      expect(listed()).toEqual([APP, B]);
+      sessions([B, D]);
+      expect(listed()).toEqual([APP, B, D]);
+      sessions([]);
+      expect(listed()).toEqual([APP]);
+    });
+
+    it('forgets the entries on a new repoState until a claudeSessions lists them again', () => {
+      state();
+      view.setSessionFilter(true);
+      sessions([B]);
+      expect(listed()).toEqual([APP, B]);
+      state();
+      expect(listed()).toEqual([APP]);
+      sessions([B]);
+      expect(listed()).toEqual([APP, B]);
+    });
+
+    it('combines with "Open"', () => {
+      state([terminal(1, B), terminal(2, C)]);
+      sessions([B, D]);
+      view.selectWorktree({ host: 0, path: APP });
+      view.setSessionFilter(true);
+      view.setFilter('open', true);
+      expect(view.worktree.value).toEqual({ host: 0, path: APP });
+      expect(listed()).toEqual([APP, B]);
+    });
+
+    it('stores the setting under its own key, leaving every other stored setting as it was', () => {
+      const others = {
+        'wtd.repo': KEY,
+        'wtd.worktrees': JSON.stringify({ [KEY]: `local:${B}` }),
+        'wtd.filters': JSON.stringify({ [KEY]: 'checked' }),
+        'wtd.openFilters': JSON.stringify({ [KEY]: 'open' }),
+        'wtd.searches': JSON.stringify({ [KEY]: 'b' }),
+        'wtd.changeFilters': JSON.stringify({ [KEY]: ['archived'] }),
+      };
+      for (const [key, value] of Object.entries(others)) localStorage.setItem(key, value);
+      reopen();
+      state();
+      view.setSessionFilter(true);
+      expect(stored(SESSIONS_KEY)).toEqual({ [KEY]: 'session' });
+      for (const [key, value] of Object.entries(others)) expect(localStorage.getItem(key)).toBe(value);
+      view.setSessionFilter(false);
+      expect(stored(SESSIONS_KEY)).toEqual({});
+      for (const [key, value] of Object.entries(others)) expect(localStorage.getItem(key)).toBe(value);
+    });
+
+    it('keeps each tab’s setting apart', () => {
+      state();
+      state([], OTHER);
+      view.setSessionFilter(true);
+      view.selectRepo(tabOf(OTHER));
+      expect(view.sessionFilter.value).toBe(false);
+      view.setSessionFilter(true);
+      view.setSessionFilter(false);
+      view.selectRepo(tabOf(APP));
+      expect(view.sessionFilter.value).toBe(true);
+      expect(stored(SESSIONS_KEY)).toEqual({ [KEY]: 'session' });
+    });
+
+    it('restores each tab’s setting on a new page', () => {
+      localStorage.setItem(SESSIONS_KEY, JSON.stringify({ [KEY]: 'session' }));
+      reopen();
+      state();
+      state([], OTHER);
+      sessions([D]);
+      expect(view.sessionFilter.value).toBe(true);
+      expect(listed()).toEqual([APP, D]);
+      view.selectRepo(tabOf(OTHER));
+      expect(view.sessionFilter.value).toBe(false);
+      expect(listed()).toEqual([OTHER, `${OTHER}.w/b`, `${OTHER}.w/c`, `${OTHER}.w/d`]);
+    });
+
+    it.each(['not json', '["session"]', 'null', '"session"', `{"${KEY}":"on"}`, `{"${KEY}":true}`, `{"${KEY}":"checked"}`])(
+      'reads the setting as off from a stored %s',
+      (value) => {
+        localStorage.setItem(SESSIONS_KEY, value);
+        reopen();
+        state();
+        sessions([B]);
+        expect(view.sessionFilter.value).toBe(false);
+        expect(listed()).toEqual([APP, B, C, D]);
+      },
+    );
+
+    it('applies the setting and reports the failure when the browser refuses to store it', () => {
+      const memory = new MemoryStorage();
+      vi.stubGlobal('localStorage', {
+        getItem: (key: string) => memory.getItem(key),
+        removeItem: (key: string) => {
+          memory.removeItem(key);
+        },
+        setItem: (key: string, value: string) => {
+          if (key === SESSIONS_KEY) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+          memory.setItem(key, value);
+        },
+      });
+      reopen();
+      state();
+      sessions([C]);
+      view.setSessionFilter(true);
+      expect(view.sessionFilter.value).toBe(true);
+      expect(listed()).toEqual([APP, C]);
+      expect(view.notice.value).toBe("Saving the page's settings failed: The quota has been exceeded.");
+    });
+
+    it('keeps the default selection when toggled on and off in a tab without a stored selection', () => {
+      state();
+      sessions([C]);
+      expect(view.worktree.value).toEqual({ host: 0, path: APP });
+      view.setSessionFilter(true);
+      expect(view.worktree.value).toEqual({ host: 0, path: APP });
+      expect(listed()).toEqual([APP, C]);
+      view.setSessionFilter(false);
+      expect(view.worktree.value).toEqual({ host: 0, path: APP });
+      expect(listed()).toEqual([APP, B, C, D]);
+      expect(localStorage.getItem('wtd.worktrees')).toBeNull();
+    });
+
+    it('does not release the held default selection', () => {
+      state();
+      sessions([C]);
+      view.setFilter('open', true);
+      expect(view.worktree.value).toEqual({ host: 0, path: APP });
+      client.store.apply(0, { t: 'termCreated', req: null, term: terminal(1, C) });
+      expect(view.worktree.value).toEqual({ host: 0, path: APP });
+      view.setSessionFilter(true);
+      view.setSessionFilter(false);
+      expect(view.worktree.value).toEqual({ host: 0, path: APP });
+      view.setFilter('checked', false);
+      expect(view.worktree.value).toEqual({ host: 0, path: C });
+    });
+
+    it('plays no part in the default at first show', () => {
+      localStorage.setItem(SESSIONS_KEY, JSON.stringify({ [KEY]: 'session' }));
+      reopen();
+      state();
+      expect(view.worktree.value).toEqual({ host: 0, path: APP });
+      sessions([C]);
+      expect(view.worktree.value).toEqual({ host: 0, path: APP });
+      expect(listed()).toEqual([APP, C]);
+    });
+
+    it('steps through the filtered list with Alt+Up and Alt+Down', () => {
+      state();
+      sessions([B, D]);
+      view.setSessionFilter(true);
+      press('ArrowDown');
+      expect(view.worktree.value).toEqual({ host: 0, path: B });
+      press('ArrowDown');
+      expect(view.worktree.value).toEqual({ host: 0, path: D });
+      press('ArrowDown');
+      expect(view.worktree.value).toEqual({ host: 0, path: D });
+      press('ArrowUp');
+      expect(view.worktree.value).toEqual({ host: 0, path: B });
+    });
+
+    describe('in a tab of two hosts’ clones of one origin', () => {
+      const ORIGIN = 'github.com/acme/app';
+      const SRV = '/srv/app';
+      const FIX = '/srv/app.w/fix';
+
+      beforeEach(() => {
+        client.store.hosts.value = [
+          { ...host(0, [SRV]), name: 'laptop' },
+          { ...host(1, [SRV]), name: 'box' },
+        ];
+        for (const hostIdx of [0, 1]) {
+          client.store.apply(hostIdx, {
+            t: 'repoState',
+            repo: SRV,
+            origin: ORIGIN,
+            worktrees: [worktree(SRV, true), worktree(FIX, false)],
+            terminals: [],
+            checked: [],
+            layouts: [],
+          });
+        }
+        sessions([SRV], SRV, 1);
+      });
+
+      const rows = (): [number, string][] => view.listed.value.map((e) => [e.host, e.path]);
+
+      it('lists the row of the host whose claudeSessions has the entry, not the other host’s at the same path', () => {
+        view.selectWorktree({ host: 0, path: FIX });
+        view.setSessionFilter(true);
+        expect(rows()).toEqual([
+          [0, FIX],
+          [1, SRV],
+        ]);
+      });
+
+      it('stores the setting under the origin group’s key', () => {
+        view.setSessionFilter(true);
+        expect(stored(SESSIONS_KEY)).toEqual({ [`origin:${ORIGIN}`]: 'session' });
+      });
+    });
+  });
+
   describe('repo groups across hosts', () => {
     const APP = 'github.com/acme/app';
     const REPO_KEY = 'wtd.repo';

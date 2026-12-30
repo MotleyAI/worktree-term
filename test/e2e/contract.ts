@@ -62,13 +62,15 @@ export const TID = {
   worktree: 'worktree',
   /** The label inside a sidebar entry; Enter or Space on it selects the worktree. */
   worktreeLabel: 'worktree-label',
-  /** Checkbox input: checked = show checked worktrees only, in the selected repo; each repo keeps its own, across reloads. */
+  /** "Starred": a `<button>`, the next control after `filterOpen`, showing an SVG star and no text; `title` and `aria-label` "Show starred worktrees only"; `aria-pressed` = show checked worktrees only, in the selected repo; its computed `color` is the glyph's colour; each repo keeps its own, across reloads. */
   filterChecked: 'filter-checked',
-  /** Checkbox input in a label directly after `filterChecked`'s, the label's text "Open" and its `title` and the input's `aria-label` "Show only worktrees with open terminals": checked = show only worktrees with at least one terminal, in the selected repo; each repo keeps its own, across reloads. */
+  /** Checkbox input in a label, the next control after `worktreeSearch`, the label's text "Open" and its `title` and the input's `aria-label` "Show only worktrees with open terminals": checked = show only worktrees with at least one terminal, in the selected repo; each repo keeps its own, across reloads. */
   filterOpen: 'filter-open',
-  /** Text input, the sidebar header's first control (the header has no title), before `filterChecked`: lists only worktrees whose label contains its trimmed text, ignoring case, plus the selected one; each repo keeps its own, across reloads. */
+  /** Session log filter: a `<button>`, the element directly after `filterChecked`, showing the SVG speech bubble of `sessionGlyph` and no text; `title` and `aria-label` "Show only worktrees with a Claude session log"; `aria-pressed` = show only worktrees with a session log, in the selected tab; its computed `color` is the glyph's colour; each tab keeps its own, across reloads. */
+  filterSession: 'filter-session',
+  /** Text input, the sidebar header's first control (the header has no title), before `filterOpen`: lists only worktrees whose label contains its trimmed text, ignoring case, plus the selected one; each repo keeps its own, across reloads. */
   worktreeSearch: 'worktree-search',
-  /** "In progress" change filter: a `<button>`, the next control after `filterOpen`, present only while a repo of the selected tab uses OpenSpec; shows an SVG glyph and no text; `title` and `aria-label` = its hover text; `aria-pressed` = on; its computed `color` is the glyph's colour. The next four follow it in order. */
+  /** "In progress" change filter: a `<button>`, the next control after `filterSession`, present only while a repo of the selected tab uses OpenSpec; shows an SVG glyph and no text; `title` and `aria-label` = its hover text; `aria-pressed` = on; its computed `color` is the glyph's colour. The next four follow it in order. */
   changeFilterActive: 'change-filter-active',
   /** "Archived locally" change filter (`uncommitted`, `unpushed`); as `changeFilterActive`. */
   changeFilterLocal: 'change-filter-local',

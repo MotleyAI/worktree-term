@@ -40,6 +40,7 @@ export const ALLOWLIST: Readonly<Record<string, readonly string[]>> = {
   'hub.links': ['net', 'child_process'],
   'hub.config': ['zod'],
   cli: ['child_process'],
+  mcp: ['ws', 'zod', '@modelcontextprotocol/sdk'],
   'web.client': ['@preact/signals'],
   'web.terminals': [
     '@xterm/xterm',

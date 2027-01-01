@@ -1,21 +1,33 @@
 import { readFileSync } from 'node:fs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as hubMain from '../hub/main/index.js';
+import type * as mcpMain from '../mcp/index.js';
 import { runCli } from './run.js';
 
 const PRINTED = '{"port":7417,"code":"' + 'a'.repeat(64) + '"}\n';
 
-const ui = vi.hoisted(() => ({ openUi: vi.fn<typeof hubMain.openUi>(), printCode: vi.fn<typeof hubMain.printCode>() }));
+const ui = vi.hoisted(() => ({
+  openUi: vi.fn<typeof hubMain.openUi>(),
+  printCode: vi.fn<typeof hubMain.printCode>(),
+  serveHub: vi.fn<typeof hubMain.serveHub>(),
+}));
+
+const mcp = vi.hoisted(() => ({ serveMcp: vi.fn<typeof mcpMain.serveMcp>() }));
 
 vi.mock('../hub/main/index.js', async (importOriginal) => ({
   ...(await importOriginal<typeof hubMain>()),
   openUi: ui.openUi,
   printCode: ui.printCode,
+  serveHub: ui.serveHub,
 }));
+
+vi.mock('../mcp/index.js', () => ({ serveMcp: mcp.serveMcp }));
 
 beforeEach(() => {
   ui.openUi.mockReset().mockResolvedValue(undefined);
   ui.printCode.mockReset().mockResolvedValue(PRINTED);
+  ui.serveHub.mockReset().mockResolvedValue({ port: 7417, token: 'k'.repeat(64) });
+  mcp.serveMcp.mockReset().mockResolvedValue(undefined);
 });
 
 interface Result {
@@ -46,7 +58,7 @@ const packageVersion = (): string => {
   return pkg.version;
 };
 
-const COMMANDS = ['ui', 'hub', 'daemon', 'connect', 'install-local', 'install-remote'];
+const COMMANDS = ['ui', 'hub', 'daemon', 'connect', 'mcp', 'install-local', 'install-remote'];
 
 /** Asserts a usage error: one error line plus the usage on stderr, nothing on stdout, exit 2. */
 const expectUsageError = async (result: Result, mentions: RegExp): Promise<void> => {
@@ -113,6 +125,97 @@ describe('wtd ui', () => {
   it('reports a failed print on one line and exits 1', async () => {
     ui.printCode.mockRejectedValue(new Error('the hub did not start; see /s/hub.log'));
     expect(await wtd('ui', '--print-code')).toEqual({ code: 1, stdout: '', stderr: 'wtd ui: the hub did not start; see /s/hub.log\n' });
+  });
+});
+
+describe('wtd mcp', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  /** The run `serveMcp` was given by the one call made. */
+  const mcpRun = (): Parameters<typeof mcpMain.serveMcp>[0] => {
+    expect(mcp.serveMcp).toHaveBeenCalledOnce();
+    const run = mcp.serveMcp.mock.calls[0]?.[0];
+    if (run === undefined) throw new Error('serveMcp was not called');
+    return run;
+  };
+
+  it('serves on stdin and stdout with the package version, exiting 0 once it returns', async () => {
+    expect(await wtd('mcp')).toEqual({ code: 0, stdout: '', stderr: '' });
+    const run = mcpRun();
+    expect(run.version).toBe(packageVersion());
+    expect(run.input).toBe(process.stdin);
+    expect(run.output).toBe(process.stdout);
+  });
+
+  it('runs until the server returns', async () => {
+    let finish = (): void => undefined;
+    mcp.serveMcp.mockReturnValue(
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    let settled = false;
+    const running = wtd('mcp').then((result) => {
+      settled = true;
+      return result;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(settled).toBe(false);
+    finish();
+    expect(await running).toEqual({ code: 0, stdout: '', stderr: '' });
+  });
+
+  it('contacts no hub itself', async () => {
+    await wtd('mcp');
+    expect(ui.serveHub).not.toHaveBeenCalled();
+    expect(ui.openUi).not.toHaveBeenCalled();
+    expect(ui.printCode).not.toHaveBeenCalled();
+  });
+
+  it('hands the server a hub function that makes a hub of this version serve', async () => {
+    await wtd('mcp');
+    expect(await mcpRun().hub()).toEqual({ port: 7417, token: 'k'.repeat(64) });
+    expect(ui.serveHub).toHaveBeenCalledOnce();
+    expect(ui.serveHub.mock.calls[0]?.[0]).toMatchObject({ version: packageVersion() });
+  });
+
+  it('uses the 15 s read limit by default', async () => {
+    vi.stubEnv('WTD_MCP_READ_MS', undefined);
+    await wtd('mcp');
+    expect([undefined, 15_000]).toContain(mcpRun().readMs);
+  });
+
+  it('shortens the read limit with WTD_MCP_READ_MS', async () => {
+    vi.stubEnv('WTD_MCP_READ_MS', '250');
+    await wtd('mcp');
+    expect(mcpRun().readMs).toBe(250);
+  });
+
+  it.each(['abc', '0', '-5', '1.5'])('ignores a WTD_MCP_READ_MS of %j', async (value) => {
+    vi.stubEnv('WTD_MCP_READ_MS', value);
+    await wtd('mcp');
+    expect([undefined, 15_000]).toContain(mcpRun().readMs);
+  });
+
+  it('reports a failure of the server on one line and exits 1', async () => {
+    mcp.serveMcp.mockRejectedValue(new Error('stdout closed:\n  EPIPE'));
+    expect(await wtd('mcp')).toEqual({ code: 1, stdout: '', stderr: 'wtd mcp: stdout closed: EPIPE\n' });
+  });
+
+  it('names an unexpected argument', async () => {
+    await expectUsageError(await wtd('mcp', 'extra'), /extra/);
+    expect(mcp.serveMcp).not.toHaveBeenCalled();
+  });
+
+  it.each(['--systemd', '--print-code'])('names %s as unknown for mcp', async (option) => {
+    await expectUsageError(await wtd('mcp', option), new RegExp(`mcp.*${option}|${option}.*mcp`));
+    expect(mcp.serveMcp).not.toHaveBeenCalled();
+  });
+
+  it('names --node as unknown for mcp', async () => {
+    await expectUsageError(await wtd('mcp', '--node', '/n'), /mcp.*--node|--node.*mcp/);
   });
 });
 

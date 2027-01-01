@@ -21,6 +21,7 @@ describe('model', () => {
       ['daemon', 'src/daemon', false],
       ['hub', 'src/hub', false],
       ['cli', 'src/cli', true],
+      ['mcp', 'src/mcp', true],
       ['web', 'src/web', false],
       ['platform.files', 'src/platform/files', true],
       ['platform.dialer', 'src/platform/dialer', true],
@@ -57,7 +58,7 @@ describe('model', () => {
     expect(model.arrows).toContainEqual({ from: 'platform.install', to: 'platform.dialer' });
     expect(model.arrows).toContainEqual({ from: 'daemon.main', to: 'platform.memory' });
     expect(model.arrows).toContainEqual({ from: 'daemon.main', to: 'daemon.sessions' });
-    expect(model.arrows).toHaveLength(52);
+    expect(model.arrows).toHaveLength(54);
   });
 });
 

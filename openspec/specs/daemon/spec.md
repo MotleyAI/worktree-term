@@ -706,7 +706,7 @@ At start the daemon SHALL write one line to its standard error: `terminal scopes
 - **THEN** the unit is no longer listed as failed
 
 ### Requirement: Pull request status
-The daemon SHALL report for each watched repo the pull request of each worktree branch, fetched with the `gh` CLI found on its `PATH`. A remote's GitHub repository SHALL be the one its URL names, in the form `https://<host>/<owner>/<name>`, `<user>@<host>:<owner>/<name>` or `ssh://[<user>@]<host>[:<port>]/<owner>/<name>`, each with or without a `.git` suffix, an SSH host being resolved to its real host name through the user's SSH configuration. The repo's GitHub repository SHALL be `origin`'s. A worktree's branch `<b>` SHALL be pushed to its push remote as git resolves it (`branch.<b>.pushRemote`, else `remote.pushDefault`, else `branch.<b>.remote`), or to `origin` when none is set. Its pushed branch SHALL be `<x>` when the effective `push.default` is `upstream` or `tracking`, `branch.<b>.remote` is its push remote and `branch.<b>.merge` has exactly one value, `refs/heads/<x>`; otherwise it SHALL be `<b>`, whatever `<b>` tracks. Its push repository SHALL be its push remote's GitHub repository. A branch whose push remote is not a configured remote, whose push remote's URL has none of the forms above, or whose push repository is on another host than the repo's GitHub repository (hosts compared ignoring case) SHALL have no push repository. A detached or bare worktree SHALL have none either. A branch's candidates SHALL be the pull requests whose head is its pushed branch of its push repository, also after that branch was deleted on GitHub, and that belong to the repo's GitHub repository or to the repository it is a fork of. Repositories SHALL be compared ignoring case, each by the name GitHub gives it. A pull request of any other repository, whose head is in another repository, or whose head repository no longer exists, SHALL never be a candidate, and a branch without a push repository SHALL have no candidates. A push repository other than the repo's GitHub repository that GitHub does not resolve for the user SHALL give its branches no candidates. Of several candidates, the most recently updated open or draft one SHALL be chosen, else the most recently updated one. A status SHALL give the pull request's number and URL, its `state` (`draft` for an open draft), its `checks` from its head commit's combined check status (`failing` for failure or error, `pending` for pending or expected, `passing` for success, `none` without checks), `conflicts` true exactly when GitHub reports it conflicting with its base, and its `review` decision (`approved`, `changes-requested`, `review-required`, or null without one).
+The daemon SHALL report for each watched repo the pull request of each worktree branch, fetched with the `gh` CLI found on its `PATH`. A remote's GitHub repository SHALL be the one its URL names, in the form `https://<host>/<owner>/<name>`, `<user>@<host>:<owner>/<name>` or `ssh://[<user>@]<host>[:<port>]/<owner>/<name>`, each with or without a `.git` suffix, an SSH host being resolved to its real host name through the user's SSH configuration. The repo's GitHub repository SHALL be `origin`'s. A worktree's branch `<b>` SHALL be pushed to its push remote: the one git resolves (`branch.<b>.pushRemote`, else `remote.pushDefault`, else `branch.<b>.remote`); else, when the repo has no remote-tracking branch `refs/remotes/origin/<b>` and exactly one other configured remote `<r>` has a remote-tracking branch `refs/remotes/<r>/<b>`, that remote; else `origin`. Its pushed branch SHALL be `<x>` when the effective `push.default` is `upstream` or `tracking`, `branch.<b>.remote` is its push remote and `branch.<b>.merge` has exactly one value, `refs/heads/<x>`; otherwise it SHALL be `<b>`, whatever `<b>` tracks. Its push repository SHALL be its push remote's GitHub repository. A branch whose push remote is not a configured remote, whose push remote's URL has none of the forms above, or whose push repository is on another host than the repo's GitHub repository (hosts compared ignoring case) SHALL have no push repository. A detached or bare worktree SHALL have none either. A branch's candidates SHALL be the pull requests whose head is its pushed branch of its push repository, also after that branch was deleted on GitHub, and that belong to the repo's GitHub repository or to the repository it is a fork of. Repositories SHALL be compared ignoring case, each by the name GitHub gives it. A pull request of any other repository, whose head is in another repository, or whose head repository no longer exists, SHALL never be a candidate, and a branch without a push repository SHALL have no candidates. A push repository other than the repo's GitHub repository that GitHub does not resolve for the user SHALL give its branches no candidates. Of several candidates, the most recently updated open or draft one SHALL be chosen, else the most recently updated one. A status SHALL give the pull request's number and URL, its `state` (`draft` for an open draft), its `checks` from its head commit's combined check status (`failing` for failure or error, `pending` for pending or expected, `passing` for success, `none` without checks), `conflicts` true exactly when GitHub reports it conflicting with its base, and its `review` decision (`approved`, `changes-requested`, `review-required`, or null without one).
 
 The daemon SHALL refresh a repo's statuses with one request, whatever the number of worktrees and push repositories: when its watch starts, when its set of worktree paths with their branches changes, and every 60 s (or `WTD_PR_INTERVAL_MS` when that is a positive integer, capped at 2147483647 ms) while it is watched. A change of `head`, `locked` or `prunable` alone SHALL NOT refresh it, and a repo no connection watches SHALL NOT be refreshed. At most one refresh per repo SHALL run at a time: a refresh asked for while one runs SHALL run once after it, and a timed refresh due while one runs SHALL be skipped. At most 4 refreshes SHALL run at a time per daemon, the others waiting in the order asked; a waiting refresh of a repo no longer watched SHALL be dropped. Every process a refresh starts SHALL be bounded in time (20 s for `gh`, 5 s for any other) and killed when it overruns.
 
@@ -767,6 +767,38 @@ A refresh SHALL succeed with no pull requests when the repo has no `origin`, `or
 #### Scenario: Branch pushed to a fork
 - **WHEN** a worktree's branch `anismiles/graphql-parameters` has `branch.anismiles/graphql-parameters.remote` `anismiles`, whose URL is `https://github.com/anismiles/slayer.git`, `push.default` is unset, and pull request #768 into `origin` has head `anismiles/slayer:anismiles/graphql-parameters`
 - **THEN** the status lists `anismiles/graphql-parameters` with `number` 768
+
+#### Scenario: Fork branch with nothing configured
+- **WHEN** a worktree's branch `anismiles/cli-format-box` has no `branch.anismiles/cli-format-box.remote` and no push remote, `push.default` is unset, the repo has `refs/remotes/anismiles/anismiles/cli-format-box` and no `refs/remotes/origin/anismiles/cli-format-box`, remote `anismiles` has URL `https://github.com/anismiles/slayer.git`, and pull request #882 into `origin` has head `anismiles/slayer:anismiles/cli-format-box`
+- **THEN** the status lists `anismiles/cli-format-box` with `number` 882
+
+#### Scenario: Same branch on several other remotes
+- **WHEN** a worktree's branch `feature/x` has nothing configured, the repo has `refs/remotes/fork-a/feature/x` and `refs/remotes/fork-b/feature/x` and no `refs/remotes/origin/feature/x`, and `fork-a`'s `feature/x` has a pull request into `origin`
+- **THEN** the status lists no pull request for `feature/x`
+
+#### Scenario: Branch on no remote
+- **WHEN** a worktree's branch `feature/x` has nothing configured, no remote has a remote-tracking branch `feature/x`, and a fork's `feature/x` has a pull request into `origin`
+- **THEN** the status lists no pull request for `feature/x`
+
+#### Scenario: Branch on origin and on a fork
+- **WHEN** a worktree's branch `feature/x` has nothing configured, the repo has `refs/remotes/origin/feature/x` and `refs/remotes/fork/feature/x`, `origin`'s `feature/x` has pull request #3 and `fork`'s `feature/x` has pull request #9 into `origin`
+- **THEN** the status lists `feature/x` with `number` 3
+
+#### Scenario: Configured remote wins over another remote's branch
+- **WHEN** a worktree's branch `feature/x` has `branch.feature/x.remote` `origin`, the repo has `refs/remotes/fork/feature/x` and no `refs/remotes/origin/feature/x`, and `fork`'s `feature/x` has pull request #9 into `origin`
+- **THEN** the status lists no pull request for `feature/x`
+
+#### Scenario: Remote-tracking branch of a longer name
+- **WHEN** a worktree's branch `b` has nothing configured, remote `a` is configured, no remote `a/x` is, and the repo's only remote-tracking branch ending in `/b` is `refs/remotes/a/x/b`
+- **THEN** the daemon asks GitHub for `origin`'s `b`, and nothing of `a`'s repository for it
+
+#### Scenario: Unconfigured branch found on a remote of another host
+- **WHEN** a worktree's branch `feature/x` has nothing configured and its only remote-tracking branch is `refs/remotes/lab/feature/x`, `lab`'s URL being `https://gitlab.com/acme/app`
+- **THEN** the status lists no pull request for it, and the request to GitHub asks nothing of that remote's repository
+
+#### Scenario: One request with an unconfigured fork branch
+- **WHEN** a watched repo has a worktree pushed to `origin` and one whose branch has nothing configured and is found on a fork remote
+- **THEN** `gh` runs once per refresh
 
 #### Scenario: Fork pushed to the upstream's name
 - **WHEN** `push.default` is `upstream`, a worktree's branch `wip` tracks `fork/feature/x`, and `fork`'s `feature/x` has pull request #9 into `origin`
@@ -892,9 +924,9 @@ A repo's origin SHALL be its normalized `origin` URL: the first `url` of `[remot
 - **THEN** its origin is `a.example/x`
 
 ### Requirement: OpenSpec change status
-The daemon SHALL report for each watched repo the state of the OpenSpec change of each worktree's branch, derived only from that worktree's files and the repo's local git data, never from the network. A branch's change id SHALL be the branch name with its first `/`-terminated segment removed when it contains a `/`, every `_` replaced by `-`, and every run of `-` collapsed to one; the id SHALL be looked up only when it is 1–255 characters matching `^[a-z0-9]+(-[a-z0-9]+)*$` and is not `archive`. In the worktree, the change's active folder SHALL be the directory `openspec/changes/<id>/` and its archived folder the directory `openspec/changes/archive/<date>-<id>/` whose `<date>` is `YYYY-MM-DD`, the greatest such name when there are several. A worktree SHALL have no entry when it is detached or bare, it has no `openspec/` directory, its id is not looked up, or neither folder exists. The daemon SHALL also report whether the repo uses OpenSpec: `openspec` SHALL be true exactly when at least one of the repo's worktrees that is not bare has an `openspec/` directory, a detached worktree and one whose id is not looked up included.
+The daemon SHALL report for each watched repo the state of the OpenSpec change of each worktree's branch, derived only from that worktree's files and the repo's local git data, never from the network. A branch's named id SHALL be the branch name with its first `/`-terminated segment removed when it contains a `/`, every `_` replaced by `-`, and every run of `-` collapsed to one; it SHALL be looked up only when it is a valid id: 1–255 characters matching `^[a-z0-9]+(-[a-z0-9]+)*$` and not `archive`. In the worktree, an id's active folder SHALL be the directory `openspec/changes/<id>/` and its archived folder the directory `openspec/changes/archive/<date>-<id>/` whose `<date>` is `YYYY-MM-DD`, the greatest such name when there are several. The worktree's change SHALL be its branch's named id when that is looked up and has either folder. Otherwise it SHALL be the branch's added id: the one valid id that has, in the worktree, an active folder or a dated archive folder at a path that is not a directory in the base commit, the base commit being the merge base of HEAD and `origin`'s default branch (`refs/remotes/origin/HEAD`); a branch SHALL have no added id when several valid ids have such a folder, when none has, or when there is no base commit. A worktree SHALL have no entry when it is detached or bare, it has no `openspec/` directory, or it has no change. The daemon SHALL also report whether the repo uses OpenSpec: `openspec` SHALL be true exactly when at least one of the repo's worktrees that is not bare has an `openspec/` directory, a detached worktree and one whose id is not looked up included.
 
-A worktree's `state` SHALL be: `conflict` when both folders exist; `active` when only the active folder exists, with `tasks` counting the lines of its `tasks.md` that match `^\s*[-*] \[[ xX]\] ` as `total` and those with `x` or `X` as `done` (both 0 without the file), whatever its size; otherwise, with the change paths being `openspec/specs`, the active folder and the archived folder: `uncommitted` when git reports any change to the change paths in the working tree or index, untracked files included; else `archived` when the branch's push ref exists and HEAD and it hold the same content at the change paths, the push ref being the one git resolves or, when git resolves none because `push.default` is `simple` or unset and the branch's push remote `<r>` is set and is not its upstream's remote, `refs/remotes/<r>/<b>`, as `git push` then pushes; or, without a push ref, when the default branch (`refs/remotes/<r>/HEAD`) of the branch's remote `<r>` (`branch.<b>.pushRemote`, else `remote.pushDefault`, else `branch.<b>.remote`, else `origin`) exists, holds the archived folder and lacks the active folder; else `unpushed`. The daemon's own git commands SHALL NOT write to the repository, its index included.
+A worktree's `state` SHALL be: `conflict` when both folders exist; `active` when only the active folder exists, with `tasks` counting the lines of its `tasks.md` that match `^\s*[-*] \[[ xX]\] ` as `total` and those with `x` or `X` as `done` (both 0 without the file), whatever its size; otherwise, with the change paths being `openspec/specs`, the active folder and the archived folder: `uncommitted` when git reports any change to the change paths in the working tree or index, untracked files included; else `archived` when the branch's push ref exists and HEAD and it hold the same content at the change paths, the push ref being the one git resolves or, when git resolves none, `refs/remotes/<r>/<x>` for its push remote `<r>` and its pushed branch `<x>`, both as under Pull request status; or, without a push ref, when the default branch (`refs/remotes/<r>/HEAD`) of that push remote `<r>` exists, holds the archived folder and lacks the active folder; else `unpushed`. The daemon's own git commands SHALL NOT write to the repository, its index included.
 
 The daemon SHALL compute every worktree's state, and whether it has an `openspec/` directory, when the repo's watch starts, and recompute both, observed through file-system events rather than polling, within 1 s of its `openspec/` directory appearing or disappearing, whatever its branch, and of a change to its `openspec/` directory, its `openspec/changes/` and `openspec/changes/archive/` directories, its change's active folder, anything under its change's archived folder or its `openspec/specs/`, its index or HEAD, the repo's local or remote-tracking refs, or its branch; a change elsewhere in the archive SHALL NOT be needed for a correct state. At most one computation per worktree SHALL run at a time, one asked for meanwhile running once after it, and at most 4 per daemon, the others waiting in the order asked. Every process a computation starts SHALL be bounded in time (5 s) and in output, and killed when it overruns. A computation that fails SHALL keep that worktree's last state and whether it last had an `openspec/` directory, a worktree without a computation that succeeded counting as having none; a failure, or a watch the daemon cannot install, SHALL be logged on standard error and SHALL send no `error`.
 
@@ -921,7 +953,7 @@ The daemon SHALL keep each watched repo's states in memory while it is watched. 
 - **THEN** its entry has `id` "dev-4-with-x-y"
 
 #### Scenario: No OpenSpec, no entry
-- **WHEN** a worktree has no `openspec/` directory, or its branch's change has neither folder, or it is detached
+- **WHEN** a worktree has no `openspec/` directory, or it has no change, or it is detached
 - **THEN** `changeStatus` lists no entry for it
 
 #### Scenario: Invalid id not looked up
@@ -929,8 +961,52 @@ The daemon SHALL keep each watched repo's states in memory while it is watched. 
 - **THEN** `changeStatus` lists no entry for it
 
 #### Scenario: Reserved id not looked up
-- **WHEN** a worktree is on branch `egor/archive` and `openspec/changes/archive/` holds archived changes
+- **WHEN** a worktree is on branch `egor/archive` and `openspec/changes/archive/` holds archived changes, each also a directory in the base commit
 - **THEN** `changeStatus` lists no entry for it
+
+#### Scenario: Change named unlike the branch
+- **WHEN** a worktree is on branch `anismiles/cli-format-box`, has no folder for `cli-format-box`, and has `openspec/changes/archive/2026-12-30-cli-box-table/`, which is not in the base commit, every other change folder being a directory there
+- **THEN** its entry has `id` "cli-box-table" and the state of that change
+
+#### Scenario: New change folder on a branch named unlike it
+- **WHEN** `openspec/changes/cli-box-table/` with a `tasks.md` of one `- [x]` and two `- [ ]` lines is created, uncommitted, in a worktree on branch `anismiles/cli-format-box` that had no change
+- **THEN** within 1 s watchers receive `changeStatus` listing it with `id` "cli-box-table", `state` "active" and `tasks` {done: 1, total: 3}
+
+#### Scenario: Added change replaced by another
+- **WHEN** the only added change folder of a worktree is removed and a folder for another valid id is created
+- **THEN** within 1 s its entry has the other `id`
+
+#### Scenario: Branch adding two changes
+- **WHEN** a worktree whose named id has no folder has `openspec/changes/one/` and `openspec/changes/two/`, neither in the base commit
+- **THEN** `changeStatus` lists no entry for it
+
+#### Scenario: Named change wins over an added one
+- **WHEN** a worktree on branch `egor/dev-1-foo` has `openspec/changes/dev-1-foo/` and `openspec/changes/other/`, neither in the base commit
+- **THEN** its entry has `id` "dev-1-foo"
+
+#### Scenario: Change already in the base commit
+- **WHEN** every change folder of a worktree whose named id has no folder is a directory in the base commit
+- **THEN** `changeStatus` lists no entry for it
+
+#### Scenario: File in the base commit where the folder is
+- **WHEN** the base commit holds a file or a symbolic link at `openspec/changes/cli-box-table` and the worktree has the directory `openspec/changes/cli-box-table/`
+- **THEN** `cli-box-table` counts as added
+
+#### Scenario: No default branch of origin
+- **WHEN** the repo has no `refs/remotes/origin/HEAD`, or HEAD and it share no commit, and a worktree whose named id has no folder has one other change folder
+- **THEN** `changeStatus` lists no entry for it
+
+#### Scenario: Added change on a branch that is not looked up
+- **WHEN** a worktree on branch `egor/DEV-3-Baz` has `openspec/changes/fix-baz/`, not in the base commit, and no other change folder that is not there
+- **THEN** its entry has `id` "fix-baz"
+
+#### Scenario: Added change both active and archived
+- **WHEN** a worktree's added id has both its active folder and an archived folder
+- **THEN** its entry has `state` "conflict"
+
+#### Scenario: Added change archived twice
+- **WHEN** a worktree's added id has archived folders dated `2026-11-01` and `2026-12-16`
+- **THEN** its state is derived from the `2026-12-16` folder
 
 #### Scenario: Both folders present
 - **WHEN** a worktree has both `openspec/changes/dev-1-foo/` and `openspec/changes/archive/2026-12-16-dev-1-foo/`
@@ -963,6 +1039,22 @@ The daemon SHALL keep each watched repo's states in memory while it is watched. 
 #### Scenario: Pushed to another remote
 - **WHEN** the branch's push remote is `fork`, the archive is pushed there and `origin`'s copy of the branch is behind
 - **THEN** its entry has `state` "archived"
+
+#### Scenario: Pushed to a fork with nothing configured
+- **WHEN** an archived, committed branch `<b>` has nothing configured, the repo has `refs/remotes/fork/<b>` and no `refs/remotes/origin/<b>`, and `refs/remotes/fork/<b>` holds the archive
+- **THEN** its entry has `state` "archived", and "unpushed" while `refs/remotes/fork/<b>` is behind the archive
+
+#### Scenario: Pushed to origin with nothing configured
+- **WHEN** an archived, committed branch `<b>` has nothing configured and was pushed with `git push origin <b>`
+- **THEN** its entry has `state` "archived", and "unpushed" once a later commit changes the change paths
+
+#### Scenario: Pushed by name while tracking another branch
+- **WHEN** an archived, committed branch `feature/y` tracks `origin/main`, `push.default` is unset, and `refs/remotes/origin/feature/y` holds the archive
+- **THEN** its entry has `state` "archived"
+
+#### Scenario: Tracking another branch and never pushed
+- **WHEN** an archived, committed branch `feature/y` tracks `origin/main`, the repo has no `refs/remotes/origin/feature/y`, and `origin`'s default branch lacks the archived folder
+- **THEN** its entry has `state` "unpushed"
 
 #### Scenario: Merged and branch deleted
 - **WHEN** the branch has no push ref because its remote branch was deleted after merge and pruned, and its remote's default branch holds the archived folder and not the active one

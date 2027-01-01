@@ -170,7 +170,7 @@ describe('wtd mcp', () => {
   it('neither starts nor contacts a hub to list its tools', async () => {
     const server = await mcp();
     const { tools } = await server.client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(['list_worktrees', 'start_session', 'star_worktree']);
+    expect(tools.map((t) => t.name).sort()).toEqual(['list_worktrees', 'star_worktree', 'start_session']);
     await sleep(500);
     expect(host.hubPids()).toEqual([]);
     expect(await host.serving()).toBe(false);

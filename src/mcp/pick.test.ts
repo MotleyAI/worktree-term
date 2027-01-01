@@ -36,16 +36,19 @@ describe('pickWorktree', () => {
   });
 
   it.each(['feature', 'Feature/X', 'feature/x ', 'x'])('matches the branch exactly, never %j', (branch) => {
-    expect(() => pickWorktree(survey([APP]), { branch })).toThrow(/no worktree/i);
+    const read = survey([APP]);
+    expect(() => pickWorktree(read, { branch })).toThrow(/no worktree/i);
   });
 
   it('says no worktree has the branch, naming it', () => {
-    expect(() => pickWorktree(survey([APP]), { branch: 'nope' })).toThrow(/no worktree.*nope|nope.*no worktree/i);
+    const read = survey([APP]);
+    expect(() => pickWorktree(read, { branch: 'nope' })).toThrow(/no worktree.*nope|nope.*no worktree/i);
   });
 
   it('never picks a detached worktree', () => {
     const detached = found(0, '/src/app', worktree('/src/app-d', null));
-    expect(() => pickWorktree(survey([detached]), { branch: 'feature/x' })).toThrow(/no worktree/i);
+    const read = survey([detached]);
+    expect(() => pickWorktree(read, { branch: 'feature/x' })).toThrow(/no worktree/i);
   });
 
   it.each([
@@ -53,7 +56,8 @@ describe('pickWorktree', () => {
     ['prunable', { prunable: true }],
   ] as const)('never picks a %s worktree', (_what, flags) => {
     const odd = found(0, '/src/app', worktree('/src/app-o', 'feature/x', flags));
-    expect(() => pickWorktree(survey([odd]), { branch: 'feature/x' })).toThrow(/no worktree/i);
+    const read = survey([odd]);
+    expect(() => pickWorktree(read, { branch: 'feature/x' })).toThrow(/no worktree/i);
   });
 
   it('refuses a branch in two repos, listing each candidate with host, repo and path', () => {
@@ -71,7 +75,8 @@ describe('pickWorktree', () => {
   });
 
   it('matches a repo segment exactly', () => {
-    expect(() => pickWorktree(survey([APP_MAIN, LIB_MAIN]), { branch: 'main', repo: 'li' })).toThrow(/no worktree/i);
+    const read = survey([APP_MAIN, LIB_MAIN]);
+    expect(() => pickWorktree(read, { branch: 'main', repo: 'li' })).toThrow(/no worktree/i);
   });
 
   it('refuses a branch on two hosts, listing both', () => {
@@ -91,7 +96,8 @@ describe('pickWorktree', () => {
   });
 
   it('refuses a named host that is unread, giving its cause', () => {
-    expect(() => pickWorktree(survey([APP], [DOWN]), { branch: 'feature/x', host: 'box' })).toThrow(/ssh: Could not resolve hostname box/);
+    const read = survey([APP], [DOWN]);
+    expect(() => pickWorktree(read, { branch: 'feature/x', host: 'box' })).toThrow(/ssh: Could not resolve hostname box/);
   });
 
   it('acts on a unique match while a host is unread, naming it', () => {
@@ -103,7 +109,8 @@ describe('pickWorktree', () => {
   });
 
   it('names unread hosts when no worktree matches', () => {
-    expect(() => pickWorktree(survey([APP], [DOWN]), { branch: 'nope' })).toThrow(/no worktree.*box.*Could not resolve/i);
+    const read = survey([APP], [DOWN]);
+    expect(() => pickWorktree(read, { branch: 'nope' })).toThrow(/no worktree.*box.*Could not resolve/i);
   });
 
   it('names an unread repo of a host it otherwise read', () => {
@@ -127,7 +134,8 @@ describe('filterWorktrees', () => {
   });
 
   it('refuses an unknown host, listing the host names', () => {
-    expect(() => filterWorktrees(survey([APP]), { host: 'nope' })).toThrow(/laptop.*box|box.*laptop/);
+    const read = survey([APP]);
+    expect(() => filterWorktrees(read, { host: 'nope' })).toThrow(/laptop.*box|box.*laptop/);
   });
 });
 

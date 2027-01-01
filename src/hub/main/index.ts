@@ -204,6 +204,13 @@ const ensureHub = async ({ version, paths, wtd }: HubStart): Promise<{ port: num
   return started;
 };
 
+/** Loads the configuration, then makes a hub of this version serve and gives its port and token. */
+export const serveHub = async (run: HubStart): Promise<{ port: number; token: string }> => {
+  await loadConfig(run.paths.config, run.home);
+  const { port, token } = await ensureHub(run);
+  return { port, token };
+};
+
 /** Makes a hub of this version serve, then opens the browser on it with a one-time code, asking it to open `run.host`'s hub. */
 export const openUi = async (run: UiRun): Promise<void> => {
   const config = await loadConfig(run.paths.config, run.home);

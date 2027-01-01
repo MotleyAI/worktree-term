@@ -106,7 +106,7 @@ describe('server and tools', () => {
   it('lists exactly the three tools, each with an input schema', async () => {
     const { client } = await serve(() => Promise.reject(new Error('unused')));
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(['list_worktrees', 'start_session', 'star_worktree']);
+    expect(tools.map((t) => t.name).sort()).toEqual(['list_worktrees', 'star_worktree', 'start_session']);
     for (const tool of tools) expect(tool.inputSchema).toMatchObject({ type: 'object' });
   });
 

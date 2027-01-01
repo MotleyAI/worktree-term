@@ -154,6 +154,24 @@ wtd ui --print-code   # {"port":7417,"code":"…"}
 
 This machine's hub then listens on the host's `port` on `127.0.0.1` and relays each connection to the remote hub with `ssh -W`, so sshd on the host must allow it (`AllowTcpForwarding yes`, the default). The header shows "Opening <host>…" meanwhile, an "Open login link" button while a Tailscale check waits, and the error otherwise. A host whose `wtd` is missing or too old offers "Reinstall on <host>", which installs this machine's `wtd` there without restarting its daemon. Closing the page ends its forwards; the remote terminals keep running. After this machine's hub restarts, pick the host again.
 
+## MCP server for coding agents
+
+`wtd mcp` is a stdio MCP server that lets a coding agent star a worktree and start a session in one without the page. Register it with Claude Code:
+
+```sh
+claude mcp add wtd -- wtd mcp
+```
+
+It offers three tools, each picking worktrees on every host the hub is configured with:
+
+| Tool             | Arguments                                                   | Does                                                                                                          |
+| ---------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `list_worktrees` | `repo?`, `host?`                                            | Lists each worktree's host, repo, path, branch, star, saved Claude session and terminals                      |
+| `star_worktree`  | `branch`, `starred`, `repo?`, `host?`                       | Sets or clears the worktree's star, as the sidebar's star does                                                |
+| `start_session`  | `branch`, `repo?`, `host?`, `preset?`, `prompt?`, `resume?` | Opens a terminal in the worktree running `preset` (default `claude`), with `prompt` and `--continue` appended |
+
+A worktree is picked by its branch; `repo` (a path or its last segment) and `host` narrow the match. When no worktree or several match, the tool fails and lists the candidates. Each call makes a hub of the same version serve, as `wtd ui` does, acts through it as a page does and then closes its session, so open pages update live and new terminals outlive the call. An agent running on a remote host uses that host's own `wtd mcp`.
+
 ## Keyboard
 
 | Keys                               | Action                                                    |

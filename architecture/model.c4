@@ -64,6 +64,13 @@ model {
       }
     }
 
+    mcp = node 'MCP' {
+      metadata {
+        package 'src/mcp'
+        specs ['mcp']
+      }
+    }
+
     web = node 'Web' {
       metadata {
         package 'src/web'
@@ -123,6 +130,9 @@ model {
     cli -> platform.dialer
     cli -> platform.install
     cli -> protocol
+    cli -> mcp
+
+    mcp -> protocol
 
     web.client -> protocol
     web.main -> web.ui

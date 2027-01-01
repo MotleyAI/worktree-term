@@ -4,7 +4,8 @@ import type { Duplex } from 'node:stream';
 import { parseArgs } from 'node:util';
 import pkg from '../../package.json' with { type: 'json' };
 import { AlreadyRunningError, runDaemon } from '../daemon/main/index.js';
-import { HubAlreadyRunningError, openUi, printCode, runHub } from '../hub/main/index.js';
+import { HubAlreadyRunningError, openUi, printCode, runHub, serveHub } from '../hub/main/index.js';
+import { serveMcp } from '../mcp/index.js';
 import { dial } from '../platform/dialer/index.js';
 import { currentHostPaths } from '../platform/files/index.js';
 import { installLocal, installRemote } from '../platform/install/index.js';
@@ -25,6 +26,8 @@ Commands:
   hub                     Run the hub in the foreground
   daemon                  Run this host's daemon in the foreground
   connect                 Bridge stdio to this host's daemon, starting it if needed
+  mcp                     Serve the MCP server for coding agents on stdio; register it with
+                          claude mcp add wtd -- wtd mcp
   install-local [--systemd]
                           Install wtd for the current user, with a desktop launcher;
                           --systemd also installs and starts a systemd user unit for the daemon
@@ -155,6 +158,29 @@ const connect = async (io: CliIo): Promise<number> => {
   return 1;
 };
 
+/** A positive integer number of milliseconds from `value`, else undefined. */
+const budget = (value: string | undefined): number | undefined => {
+  const ms = Number(value);
+  return value !== undefined && Number.isInteger(ms) && ms > 0 ? ms : undefined;
+};
+
+const mcp = async (io: CliIo): Promise<number> => {
+  try {
+    const run = { version: pkg.version, paths: currentHostPaths(), wtd: wtdCommand(), home: homedir() };
+    await serveMcp({
+      version: pkg.version,
+      hub: () => serveHub(run),
+      readMs: budget(process.env['WTD_MCP_READ_MS']),
+      input: process.stdin,
+      output: process.stdout,
+    });
+    return 0;
+  } catch (error) {
+    io.stderr(`wtd mcp: ${message(error)}\n`);
+    return 1;
+  }
+};
+
 const installLocalCommand = async (io: CliIo, _args: readonly string[], { systemd }: CommandOptions): Promise<number> => {
   try {
     const bundle = wtdCommand()[1] ?? '';
@@ -195,6 +221,7 @@ const COMMANDS: ReadonlyMap<string, Command> = new Map<string, Command>([
   ['hub', { args: [], options: [], run: hub }],
   ['daemon', { args: [], options: [], run: daemon }],
   ['connect', { args: [], options: [], run: connect }],
+  ['mcp', { args: [], options: [], run: mcp }],
   ['install-local', { args: [], options: ['systemd'], run: installLocalCommand }],
   ['install-remote', { args: ['alias'], options: ['node'], run: installRemoteCommand }],
 ]);

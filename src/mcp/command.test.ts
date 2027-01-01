@@ -67,7 +67,8 @@ describe('sessionCommand', () => {
   });
 
   it('refuses to resume beside a running claude terminal, naming it', () => {
-    expect(() => command({ resume: true }, withTerminals(terminal(7, WT, 'claude')))).toThrow(/\b7\b/);
+    const target = withTerminals(terminal(7, WT, 'claude'));
+    expect(() => command({ resume: true }, target)).toThrow(/\b7\b/);
   });
 
   it('resumes beside a claude terminal that has exited', () => {
@@ -99,8 +100,10 @@ describe('sessionCommand', () => {
   });
 
   it('refuses a command longer than 8192 characters', () => {
-    expect(() => command({ prompt: 'p'.repeat(8192 - "claude ''".length + 1) })).toThrow(/8192/);
-    expect(() => command({ prompt: 'p'.repeat(9000) })).toThrow(/8192/);
+    const justOver = 'p'.repeat(8192 - "claude ''".length + 1);
+    const long = 'p'.repeat(9000);
+    expect(() => command({ prompt: justOver })).toThrow(/8192/);
+    expect(() => command({ prompt: long })).toThrow(/8192/);
   });
 
   it("counts each quoted ' towards the limit", () => {

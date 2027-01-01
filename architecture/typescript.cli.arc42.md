@@ -2,7 +2,7 @@
 
 ## Purpose & context
 
-The `wtd` entry point: parses argv and dispatches to daemon, hub, bridge and installer commands. Leaf node.
+The `wtd` entry point: parses argv and dispatches to daemon, hub, bridge, installer and MCP commands. Leaf node.
 
 ## Building blocks
 

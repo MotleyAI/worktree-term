@@ -70,8 +70,7 @@ test.describe('OpenSpec change icons', () => {
     const conflict = changeWorktree(repo, 'egor/dev-5-conflict');
     archive(conflict, 'dev-5-conflict');
     git(conflict, 'checkout', '-q', 'HEAD', '--', 'openspec/changes/dev-5-conflict');
-    const none = changeWorktree(repo, 'egor/dev-6-none');
-    git(none, 'checkout', '-q', '-b', 'egor/dev-7-other');
+    const none = addWorktree(repo, `${repo}.worktrees/egor-dev-6-none`, 'egor/dev-7-other');
     hub.writeRepos([repo]);
     await openUi(hub, page);
     const expected = [
@@ -144,8 +143,7 @@ test.describe('OpenSpec change icons', () => {
   }) => {
     const repo = openspecRepo(join(hub.dir, 'repos'), 'app');
     const withChange = changeWorktree(repo, 'egor/dev-1-change');
-    const withoutChange = changeWorktree(repo, 'egor/dev-2-none');
-    git(withoutChange, 'checkout', '-q', '-b', 'egor/dev-3-plain');
+    const withoutChange = addWorktree(repo, `${repo}.worktrees/egor-dev-2-none`, 'egor/dev-3-plain');
     git(repo, 'remote', 'set-url', 'origin', GITHUB);
     gh.behave({ kind: 'answer', prs: { 'egor/dev-1-change': { number: 1 }, 'egor/dev-3-plain': { number: 2 } } });
     hub.writeRepos([repo]);
@@ -200,6 +198,7 @@ test.describe('OpenSpec change icons', () => {
     git(wt, 'push', '-q', 'origin', branch);
     await expect(changeIcon(page, wt)).toHaveAttribute('data-state', 'archived');
     expect(await colourOf(changeIcon(page, wt))).toBe(COLOURS.purple);
+    git(wt, 'push', '-q', 'origin', `${branch}:main`);
     git(wt, 'checkout', '-q', '-b', 'egor/dev-9-other');
     await expect(changeIcon(page, wt)).toHaveCount(0);
   });

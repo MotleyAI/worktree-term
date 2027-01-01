@@ -1303,6 +1303,94 @@ describe('githubFetcher: mapping', () => {
   });
 });
 
+describe('githubFetcher: a branch with nothing configured', () => {
+  /** Creates the remote-tracking branch `branch` of `remote`. */
+  const tracked = (remote: string, branch: string): void => {
+    git(repo, 'update-ref', `refs/remotes/${remote}/${branch}`, 'HEAD');
+  };
+
+  const gitCalls = (is: (args: readonly string[]) => boolean): Call[] => calls.filter((c) => c.command === 'git' && is(c.args));
+
+  it("is looked up on the one other remote that has its remote-tracking branch, as that fork's branch", async () => {
+    const branch = 'anismiles/cli-format-box';
+    git(repo, 'remote', 'add', 'anismiles', 'https://github.com/anismiles/slayer.git');
+    git(repo, 'branch', branch);
+    tracked('anismiles', branch);
+    ghReply = forge({ prs: [headed(882, 'anismiles/slayer', branch), headed(3, 'acme/app', branch)] });
+    expect(await fetchOnce([worktree(branch)])).toEqual({ ok: true, prs: [status(branch, 882)] });
+    expect(refsAsked(ghCalls()[0])).toEqual({ 'acme/app': [], 'anismiles/slayer': [branch] });
+  });
+
+  it('is looked up on origin when two other remotes have its remote-tracking branch', async () => {
+    git(repo, 'remote', 'add', 'fork-a', 'https://github.com/forka/app.git');
+    git(repo, 'remote', 'add', 'fork-b', 'https://github.com/forkb/app.git');
+    git(repo, 'branch', 'feature/x');
+    tracked('fork-a', 'feature/x');
+    tracked('fork-b', 'feature/x');
+    ghReply = forge({ prs: [headed(9, 'forka/app', 'feature/x')] });
+    expect(await fetchOnce([worktree('feature/x')])).toEqual({ ok: true, prs: [] });
+    expect(refsAsked(ghCalls()[0])).toEqual({ 'acme/app': ['feature/x'] });
+  });
+
+  it('is looked up on origin when no remote has its remote-tracking branch', async () => {
+    git(repo, 'remote', 'add', 'fork', FORK);
+    git(repo, 'branch', 'feature/x');
+    ghReply = forge({ prs: [headed(9, 'forker/app', 'feature/x')] });
+    expect(await fetchOnce([worktree('feature/x')])).toEqual({ ok: true, prs: [] });
+    expect(refsAsked(ghCalls()[0])).toEqual({ 'acme/app': ['feature/x'] });
+  });
+
+  it('is looked up on origin when origin and a fork have its remote-tracking branch', async () => {
+    git(repo, 'remote', 'add', 'fork', FORK);
+    git(repo, 'branch', 'feature/x');
+    tracked('origin', 'feature/x');
+    tracked('fork', 'feature/x');
+    ghReply = forge({ prs: [headed(3, 'acme/app', 'feature/x'), headed(9, 'forker/app', 'feature/x')] });
+    expect(await fetchOnce([worktree('feature/x')])).toEqual({ ok: true, prs: [status('feature/x', 3)] });
+    expect(refsAsked(ghCalls()[0])).toEqual({ 'acme/app': ['feature/x'] });
+  });
+
+  it('stays on its configured remote when another remote has its remote-tracking branch', async () => {
+    git(repo, 'remote', 'add', 'fork', FORK);
+    branchWith('feature/x', { remote: 'origin', merge: 'refs/heads/feature/x' });
+    tracked('fork', 'feature/x');
+    ghReply = forge({ prs: [headed(9, 'forker/app', 'feature/x')] });
+    expect(await fetchOnce([worktree('feature/x')])).toEqual({ ok: true, prs: [] });
+    expect(refsAsked(ghCalls()[0])).toEqual({ 'acme/app': ['feature/x'] });
+  });
+
+  it('is looked up on origin when a remote only has a remote-tracking branch of a longer name ending in its name', async () => {
+    git(repo, 'remote', 'add', 'a', 'https://github.com/aowner/app.git');
+    git(repo, 'branch', 'b');
+    tracked('a', 'x/b');
+    ghReply = forge({ prs: [headed(9, 'aowner/app', 'b'), headed(4, 'aowner/app', 'x/b')] });
+    expect(await fetchOnce([worktree('b')])).toEqual({ ok: true, prs: [] });
+    expect(refsAsked(ghCalls()[0])).toEqual({ 'acme/app': ['b'] });
+  });
+
+  it('lists nothing, and asks nothing of the remote, when the remote found is on another host', async () => {
+    git(repo, 'remote', 'add', 'lab', 'https://gitlab.com/acme/app');
+    git(repo, 'branch', 'feature/x');
+    tracked('lab', 'feature/x');
+    ghReply = forge({ prs: [headed(1, 'acme/app', 'main'), headed(3, 'acme/app', 'feature/x')] });
+    expect(await fetchOnce([worktree('main', repo), worktree('feature/x')])).toEqual({ ok: true, prs: [status('main', 1)] });
+    expect(refsAsked(ghCalls()[0])).toEqual({ 'acme/app': ['main'] });
+  });
+
+  it('costs one gh run, one ref listing and one configuration read beside a branch pushed to origin', async () => {
+    git(repo, 'remote', 'add', 'fork', FORK);
+    git(repo, 'branch', 'feature/x');
+    tracked('fork', 'feature/x');
+    ghReply = forge({ prs: [headed(1, 'acme/app', 'main'), headed(9, 'forker/app', 'feature/x')] });
+    const outcome = await fetchOnce([worktree('main', repo), worktree('feature/x')]);
+    expect(outcome.ok ? sorted(outcome.prs) : outcome).toEqual([status('feature/x', 9), status('main', 1)]);
+    expect(ghCalls()).toHaveLength(1);
+    expect(gitCalls(isForEachRef)).toHaveLength(1);
+    expect(gitCalls(isConfigRead)).toHaveLength(1);
+    expect(getUrlRemotes()).toEqual(['fork', 'origin']);
+  });
+});
+
 describe('githubFetcher: a response captured from GitHub', () => {
   const FORK_BRANCH = 'anismiles/graphql-parameters';
   const ORIGIN_BRANCH = 'egor/dev-2680-a-query-variable-with-no-value-and-no-default';

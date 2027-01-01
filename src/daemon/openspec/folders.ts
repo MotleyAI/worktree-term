@@ -9,7 +9,7 @@ export interface Folders {
 
 const DATED = /^\d{4}-\d{2}-\d{2}-/;
 
-const isMissing = (error: unknown): boolean =>
+export const isMissing = (error: unknown): boolean =>
   error instanceof Error && 'code' in error && (error.code === 'ENOENT' || error.code === 'ENOTDIR');
 
 /** Whether `path` is a directory; false when it does not exist. */

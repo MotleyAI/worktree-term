@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { addWorktree, git, makeRepo } from '../support/daemon-host.js';
@@ -22,27 +22,12 @@ import {
 } from './fixture.js';
 import { changeIcon, changeWorktree, MUTED, openspecRepo } from './openspec.js';
 import { selectGroup } from './origins.js';
+import { sessionLog } from './session-logs.js';
 import type { WireRecorder } from './wire.js';
 
-const USER = '{"type":"user","message":{"role":"user","content":"hi"}}\n';
-/** 2026-12-27 11:09:42 in Asia/Kolkata. */
-const LAST_MS = Date.UTC(2026, 11, 27, 5, 39, 42);
 const HOVER = 'Claude session · last 2026-12-27 11:09 · click to resume with claude --continue';
 const CLAUDE = { name: 'claude', command: 'claude --model opus', memory: { max: '4G' } } as const;
 const GITHUB = 'https://github.com/acme/app.git';
-
-/** Claude Code's project directory name for `path` (paths here are short, so never hashed). */
-const nameOf = (path: string): string => path.replaceAll(/[^A-Za-z0-9]/g, '-');
-
-/** Writes a session log for `path` under `home`'s `~/.claude`; returns the file. */
-const sessionLog = (home: string, path: string, name = 's1.jsonl'): string => {
-  const dir = join(home, '.claude', 'projects', nameOf(path));
-  mkdirSync(dir, { recursive: true });
-  const file = join(dir, name);
-  writeFileSync(file, USER);
-  utimesSync(file, LAST_MS / 1000, LAST_MS / 1000);
-  return file;
-};
 
 /** Makes `dir` hold a `claude` that prints its arguments, then waits; returns `dir`. */
 const claudeBin = (dir: string): string => {

@@ -41,6 +41,7 @@ model {
       openspec = component 'OpenSpec'
       sessions = component 'Sessions'
       derivations = component 'Derivations'
+      remotes = component 'Remotes'
       server = component 'Server'
       main = component 'Main'
     }
@@ -107,6 +108,8 @@ model {
     daemon.main -> daemon.sessions
     daemon.openspec -> daemon.derivations
     daemon.sessions -> daemon.derivations
+    daemon.prs -> daemon.remotes
+    daemon.openspec -> daemon.remotes
 
     hub -> protocol
     hub.server -> platform.files

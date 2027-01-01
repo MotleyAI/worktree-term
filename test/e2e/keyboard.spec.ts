@@ -56,7 +56,7 @@ test.describe('worktree navigation', () => {
     await page.locator(checkbox(a)).check();
     await page.locator(checkbox(c)).check();
     await selectWorktree(page, a);
-    await page.locator(byTestId(TID.filterChecked)).check();
+    await page.locator(byTestId(TID.filterChecked)).click();
     await expect.poll(() => listedWorktrees(page)).toEqual([a, c]);
     await expect(page.locator(worktreeEntry(b))).toHaveCount(0);
 

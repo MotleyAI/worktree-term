@@ -299,6 +299,37 @@ describe('pull request status', () => {
       expect(gh.calls()).toHaveLength(2);
     });
 
+    /** Adds remote `remote` for `owner/app` holding a remote-tracking branch `branch`, as `git push <remote> <branch>` leaves it. */
+    const pushedTo = (remote: string, owner: string, branch: string): void => {
+      git(repo, 'remote', 'add', remote, `https://github.com/${owner}/app.git`);
+      git(repo, 'update-ref', `refs/remotes/${remote}/${branch}`, 'HEAD');
+    };
+
+    it("lists the fork's pull request for a branch with nothing configured that one fork remote has", async () => {
+      const branch = 'anismiles/cli-format-box';
+      addWorktree(repo, join(host.dir, 'wt'), branch);
+      pushedTo('anismiles', 'anismiles', branch);
+      gh.behave({ kind: 'answer', prs: { [`anismiles/app:${branch}`]: { number: 882 }, [branch]: { number: 3 } } });
+      await start();
+      const client = await host.client();
+      await client.watch(repo);
+      expect((await prStatus(client, 0)).prs).toEqual([openPr(branch, 882)]);
+      expect(gh.calls()[0]?.forks).toEqual(['anismiles/app']);
+    });
+
+    it('lists no pull request for a branch with nothing configured that two fork remotes have', async () => {
+      addWorktree(repo, join(host.dir, 'wt'), 'feature/x');
+      pushedTo('fork-a', 'forka', 'feature/x');
+      pushedTo('fork-b', 'forkb', 'feature/x');
+      gh.behave({ kind: 'answer', prs: { 'forka/app:feature/x': { number: 9 } } });
+      await start();
+      const client = await host.client();
+      await client.watch(repo);
+      expect((await prStatus(client, 0)).prs).toEqual([]);
+      expect(gh.calls()[0]?.forks).toEqual([]);
+      expect(gh.calls()[0]?.branches).toEqual(['feature/x', 'main']);
+    });
+
     it('lists the other branches and sends no error when GitHub does not resolve a fork', async () => {
       addWorktree(repo, join(host.dir, 'wt'), 'feature/x');
       forkWorktree('gone', 'gone', 'lost');

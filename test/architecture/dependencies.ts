@@ -35,6 +35,7 @@ export const ALLOWLIST: Readonly<Record<string, readonly string[]>> = {
   'daemon.prs': ['child_process', 'zod'],
   'daemon.openspec': ['fs', 'child_process'],
   'daemon.sessions': ['fs'],
+  'daemon.remotes': ['zod'],
   'daemon.server': ['net'],
   'hub.server': ['http', 'net', 'ws'],
   'hub.links': ['net', 'child_process'],

@@ -206,6 +206,9 @@ describe('active changes', () => {
   });
 
   it('lists no entry without openspec, without a folder, detached, or for an id not looked up', async () => {
+    write(join(archivedDir(repo, 'dev-9-old'), 'tasks.md'), '- [x] a\n');
+    commit(repo, 'old change', 'openspec');
+    git(repo, 'push', '-q', 'origin', 'main');
     const wt = changeWorktree();
     const noFolder = addWorktree(repo, join(host.dir, 'wt-none'), 'egor/dev-4-none');
     const noOpenspec = changeWorktree('egor/dev-5-gone', 'dev-5-gone');
@@ -215,7 +218,6 @@ describe('active changes', () => {
     const invalid = addWorktree(repo, join(host.dir, 'wt-invalid'), 'egor/DEV-3-Baz');
     write(join(activeDir(invalid, 'DEV-3-Baz'), 'tasks.md'), '- [ ] a\n');
     const reserved = addWorktree(repo, join(host.dir, 'wt-archive'), 'egor/archive');
-    write(join(archivedDir(reserved, 'dev-9-old'), 'tasks.md'), '- [x] a\n');
     await start();
     const client = await host.client();
     await client.watch(repo);
@@ -313,6 +315,24 @@ describe('archived changes', () => {
     expect(await becomes(client, 0, wt, 'archived', FIRST_MS)).toEqual(settled(wt, 'archived'));
   });
 
+  it.each(['fork', 'origin'])('follows a push to %s by name, without an upstream, and a later commit to the change', async (to) => {
+    const wt = changeWorktree();
+    archive(wt);
+    commit(wt, 'archive', 'openspec');
+    if (to === 'fork') remote(repo, 'fork');
+    await start();
+    const client = await host.client();
+    await client.watch(repo);
+    await becomes(client, 0, wt, 'unpushed', FIRST_MS);
+    let from = client.mark();
+    git(wt, 'push', '-q', to, BRANCH);
+    expect(await becomes(client, from, wt, 'archived')).toEqual(settled(wt, 'archived'));
+    from = client.mark();
+    appendFileSync(join(archivedDir(wt), 'tasks.md'), '- [x] late\n');
+    commit(wt, 'late', 'openspec');
+    expect(await becomes(client, from, wt, 'unpushed')).toEqual(settled(wt, 'unpushed'));
+  });
+
   it('reports archived for a merged branch deleted on its remote and pruned', async () => {
     const wt = pushedArchive();
     git(wt, 'push', '-q', 'origin', 'HEAD:main');
@@ -365,6 +385,52 @@ describe('archived changes', () => {
     from = client.mark();
     git(wt, 'push', '-q', 'origin', BRANCH);
     await becomes(client, from, wt, 'archived');
+  });
+});
+
+describe('a change named unlike its branch', () => {
+  const FORK_BRANCH = 'anismiles/cli-format-box';
+  const ADDED = 'cli-box-table';
+
+  /** The next list from message `from` on in which `wt`'s entry has `id`, or none for null. */
+  const identified = (client: DaemonClient, from: number, wt: string, id: string | null): Promise<EventOf<'changeStatus'>> =>
+    statuses(client, from, (cs) => (entry(cs, wt)?.id ?? null) === id, BUDGET_MS);
+
+  it('lists the change a branch adds within 1 s, follows its replacement, and drops it when the branch adds two', async () => {
+    const wt = addWorktree(repo, join(host.dir, 'wt-fork'), FORK_BRANCH);
+    await start();
+    const client = await watched();
+    let from = client.mark();
+    write(join(activeDir(wt, ADDED), 'tasks.md'), '- [x] a\n- [ ] b\n- [ ] c\n');
+    const added = await statuses(client, from, (cs) => entry(cs, wt)?.tasks?.total === 3, BUDGET_MS);
+    expect(entry(added.changes, wt)).toEqual({ worktree: wt, id: ADDED, state: 'active', tasks: { done: 1, total: 3 } });
+    from = client.mark();
+    rmSync(activeDir(wt, ADDED), { recursive: true });
+    write(join(activeDir(wt, 'other-change'), 'tasks.md'), '- [ ] a\n');
+    expect(entry((await identified(client, from, wt, 'other-change')).changes, wt)).toMatchObject({ id: 'other-change', state: 'active' });
+    from = client.mark();
+    write(join(activeDir(wt, 'second-change'), 'tasks.md'), '- [ ] a\n');
+    expect(entry((await identified(client, from, wt, null)).changes, wt)).toBeUndefined();
+  });
+
+  it('reports it archived once archived, committed and pushed to a fork without an upstream', async () => {
+    const wt = addWorktree(repo, join(host.dir, 'wt-fork'), FORK_BRANCH);
+    write(join(activeDir(wt, ADDED), 'tasks.md'), '- [x] a\n');
+    commit(wt, 'plan', 'openspec');
+    remote(repo, 'fork');
+    await start();
+    const client = await host.client();
+    await client.watch(repo);
+    await becomes(client, 0, wt, 'active', FIRST_MS);
+    let from = client.mark();
+    archive(wt, ADDED);
+    await becomes(client, from, wt, 'uncommitted');
+    from = client.mark();
+    commit(wt, 'archive', 'openspec');
+    await becomes(client, from, wt, 'unpushed');
+    from = client.mark();
+    git(wt, 'push', '-q', 'fork', FORK_BRANCH);
+    expect(await becomes(client, from, wt, 'archived')).toEqual(settled(wt, 'archived', ADDED));
   });
 });
 

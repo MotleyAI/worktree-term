@@ -13,6 +13,7 @@ import {
   parseChangeFilters,
   parseSidebarWidth,
   removalReasons,
+  rowHolder,
   rowKey,
   searchOf,
   SIDEBAR_WIDTH,
@@ -25,6 +26,7 @@ import {
   worktreeLabel,
   type ChangeFilter,
   type RowId,
+  type SessionFilter,
   type SidebarEntry,
   type SidebarRow,
   type WorktreeFilter,
@@ -360,6 +362,33 @@ describe('defaultWorktree', () => {
   });
 });
 
+describe('rowHolder', () => {
+  const holding = (name: string, host: number, worktrees: readonly Worktree[], terminals: readonly Terminal[] = []) => ({
+    name,
+    host,
+    state: { worktrees, terminals },
+  });
+
+  it('gives the member on the row’s host listing its worktree', () => {
+    const members = [holding('remote', 1, [feature]), holding('local', 0, [feature])];
+    expect(rowHolder(members, { host: 0, path: feature.path })?.name).toBe('local');
+  });
+
+  it('prefers the member listing the worktree over an earlier one with only a terminal there', () => {
+    const members = [holding('stale', 0, [main], [terminal(1, feature.path)]), holding('live', 0, [feature])];
+    expect(rowHolder(members, { host: 0, path: feature.path })?.name).toBe('live');
+  });
+
+  it('gives the member with a terminal at a gone row’s path', () => {
+    const members = [holding('other', 0, [main]), holding('gone', 0, [main], [terminal(1, '/r/gone')])];
+    expect(rowHolder(members, { host: 0, path: '/r/gone' })?.name).toBe('gone');
+  });
+
+  it('gives none when no member on the host holds the path', () => {
+    expect(rowHolder([holding('remote', 1, [feature])], { host: 0, path: feature.path })).toBeUndefined();
+  });
+});
+
 describe('groupRows', () => {
   const SRV = '/srv/app';
   const boxMain = worktree(SRV, { branch: 'main', main: true });
@@ -478,7 +507,7 @@ describe('visibleRows', () => {
     const MAIN: RowId = { host: 0, path: 'main' };
 
     it('lists every row while no kind is on', () => {
-      expect(paths(visibleRows(ROWS, NONE, '', MAIN, changes([], KINDS)))).toEqual(paths(ROWS));
+      expect(paths(visibleRows(ROWS, NONE, '', MAIN, { changes: changes([], KINDS) }))).toEqual(paths(ROWS));
     });
 
     it.each<[ChangeKind, string[]]>([
@@ -488,11 +517,15 @@ describe('visibleRows', () => {
       ['conflict', ['main', 'conflict']],
       ['none', ['main', 'detached', 'gone']],
     ])('lists with only %s on the rows of that kind and the selected one', (kind, expected) => {
-      expect(paths(visibleRows(ROWS, NONE, '', MAIN, changes([kind], KINDS)))).toEqual(expected);
+      expect(paths(visibleRows(ROWS, NONE, '', MAIN, { changes: changes([kind], KINDS) }))).toEqual(expected);
     });
 
     it('lists the rows matching any kind that is on', () => {
-      expect(paths(visibleRows(ROWS, NONE, '', MAIN, changes(['active', 'archived'], KINDS)))).toEqual(['main', 'active', 'archived']);
+      expect(paths(visibleRows(ROWS, NONE, '', MAIN, { changes: changes(['active', 'archived'], KINDS) }))).toEqual([
+        'main',
+        'active',
+        'archived',
+      ]);
     });
 
     it('combines with "Starred" and the name search', () => {
@@ -504,23 +537,95 @@ describe('visibleRows', () => {
         entry('main'),
       ];
       const kinds: Record<string, ChangeKind> = { 'feat/a': 'archived', 'feat/b': 'archived', 'feat/c': 'active', 'fix/d': 'archived' };
-      expect(paths(visibleRows(rows, STARRED, 'feat', MAIN, changes(['archived'], kinds)))).toEqual(['feat/a', 'main']);
+      expect(paths(visibleRows(rows, STARRED, 'feat', MAIN, { changes: changes(['archived'], kinds) }))).toEqual(['feat/a', 'main']);
     });
 
     it('combines with "Open"', () => {
       const rows = [entry('a', { hasTerminals: true }), entry('b'), entry('c', { hasTerminals: true }), entry('d')];
       const kinds: Record<string, ChangeKind> = { a: 'active', b: 'active', c: 'archived' };
-      expect(paths(visibleRows(rows, OPEN, '', { host: 0, path: 'd' }, changes(['active'], kinds)))).toEqual(['a', 'd']);
+      expect(paths(visibleRows(rows, OPEN, '', { host: 0, path: 'd' }, { changes: changes(['active'], kinds) }))).toEqual(['a', 'd']);
     });
 
     it('keeps the selected row listed whatever its kind', () => {
-      expect(paths(visibleRows(ROWS, NONE, '', { host: 0, path: 'active' }, changes(['archived'], KINDS)))).toEqual(['active', 'archived']);
+      expect(paths(visibleRows(ROWS, NONE, '', { host: 0, path: 'active' }, { changes: changes(['archived'], KINDS) }))).toEqual([
+        'active',
+        'archived',
+      ]);
     });
 
     it('asks the kind of a row by its host and path', () => {
       const rows = [entry('/srv/app'), { ...entry('/srv/app'), host: 1 }];
       const filter: ChangeFilter = { on: ['archived'], kindOf: (r) => (r.host === 1 ? 'archived' : 'active') };
-      expect(visibleRows(rows, NONE, '', null, filter).map((r) => [r.host, r.path])).toEqual([[1, '/srv/app']]);
+      expect(visibleRows(rows, NONE, '', null, { changes: filter }).map((r) => [r.host, r.path])).toEqual([[1, '/srv/app']]);
+    });
+  });
+
+  describe('with the session log filter', () => {
+    const entry = (path: string, fields: Partial<SidebarRow> = {}): SidebarRow => ({
+      host: 0,
+      path,
+      label: path,
+      prunable: false,
+      gone: false,
+      checked: false,
+      hasTerminals: false,
+      ...fields,
+    });
+    /** A session log filter, `on` or off, accepting the rows of host 0 whose path is in `logged`. */
+    const session = (on: boolean, logged: readonly string[]): SessionFilter => ({
+      on,
+      has: (r: RowId) => r.host === 0 && logged.includes(r.path),
+    });
+    const changes = (on: readonly ChangeKind[], kinds: Readonly<Record<string, ChangeKind>>): ChangeFilter => ({
+      on,
+      kindOf: (r: RowId) => kinds[r.path] ?? 'none',
+    });
+    const paths = (rows: readonly SidebarRow[]): string[] => rows.map((r) => r.path);
+
+    it('lists every row while off', () => {
+      const rows = [entry('a'), entry('b'), entry('c')];
+      expect(paths(visibleRows(rows, NONE, '', null, { session: session(false, ['a']) }))).toEqual(['a', 'b', 'c']);
+    });
+
+    it('lists, while on, the rows with a session log, terminals or not, and the selected one', () => {
+      const rows = [entry('a', { hasTerminals: true }), entry('b'), entry('c', { hasTerminals: true }), entry('d'), entry('e')];
+      expect(paths(visibleRows(rows, NONE, '', { host: 0, path: 'e' }, { session: session(true, ['a', 'b']) }))).toEqual(['a', 'b', 'e']);
+    });
+
+    it('lists gone and prunable rows with a session log', () => {
+      const rows = [entry('main'), entry('gone', { gone: true, hasTerminals: true }), entry('old', { prunable: true })];
+      expect(paths(visibleRows(rows, NONE, '', null, { session: session(true, ['gone', 'old']) }))).toEqual(['gone', 'old']);
+    });
+
+    it('combines with "Open"', () => {
+      const rows = [entry('a', { hasTerminals: true }), entry('b'), entry('c', { hasTerminals: true }), entry('d')];
+      expect(paths(visibleRows(rows, OPEN, '', { host: 0, path: 'd' }, { session: session(true, ['a', 'b']) }))).toEqual(['a', 'd']);
+    });
+
+    it('combines with "Starred", a change filter and the name search', () => {
+      const rows = [
+        entry('feat/a', { checked: true }),
+        entry('feat/b', { checked: true }),
+        entry('feat/c', { checked: true }),
+        entry('feat/d'),
+        entry('fix/e', { checked: true }),
+        entry('main'),
+      ];
+      const kinds: Record<string, ChangeKind> = {
+        'feat/a': 'active',
+        'feat/b': 'active',
+        'feat/c': 'archived',
+        'feat/d': 'active',
+        'fix/e': 'active',
+      };
+      const filters = { changes: changes(['active'], kinds), session: session(true, ['feat/a', 'feat/c', 'feat/d', 'fix/e']) };
+      expect(paths(visibleRows(rows, STARRED, 'feat', { host: 0, path: 'main' }, filters))).toEqual(['feat/a', 'main']);
+    });
+
+    it('asks for a row’s session log by its host and path', () => {
+      const rows = [entry('/srv/app'), { ...entry('/srv/app'), host: 1 }];
+      const filter: SessionFilter = { on: true, has: (r) => r.host === 1 };
+      expect(visibleRows(rows, NONE, '', null, { session: filter }).map((r) => [r.host, r.path])).toEqual([[1, '/srv/app']]);
     });
   });
 });
@@ -637,6 +742,25 @@ describe('repo filters', () => {
       expect(filters).toEqual({ '0:/a': 'open', '0:/b': 'open' });
       expect(withFilter(filters, '0:/a', 'open', false)).toEqual({ '0:/b': 'open' });
       expect(withFilter({}, '0:/a', 'open', false)).toEqual({});
+    });
+  });
+
+  describe('the session log filter', () => {
+    it('reads on only for the stored value "session"', () => {
+      expect(isFilterOn({ '0:/a': 'session' }, '0:/a', 'session')).toBe(true);
+      for (const value of ['checked', 'open', 'on', 'Session', '']) expect(isFilterOn({ '0:/a': value }, '0:/a', 'session')).toBe(false);
+      expect(isFilterOn({}, '0:/a', 'session')).toBe(false);
+    });
+
+    it('never reads a stored "session" value as another switch', () => {
+      expect(isFilterOn({ '0:/a': 'session' }, '0:/a', 'checked')).toBe(false);
+      expect(isFilterOn({ '0:/a': 'session' }, '0:/a', 'open')).toBe(false);
+    });
+
+    it('sets one tab on without touching the others, and off drops its entry', () => {
+      const filters = withFilter({ '0:/b': 'session' }, '0:/a', 'session', true);
+      expect(filters).toEqual({ '0:/a': 'session', '0:/b': 'session' });
+      expect(withFilter(filters, '0:/a', 'session', false)).toEqual({ '0:/b': 'session' });
     });
   });
 });

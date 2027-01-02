@@ -42,6 +42,7 @@ flowchart TD
     hub__main["Main"]
   end
   cli["CLI"]
+  mcp["MCP"]
   subgraph web["Web"]
     web__client["Client"]
     web__terminals["Terminals"]
@@ -95,6 +96,8 @@ flowchart TD
   cli --> platform__dialer
   cli --> platform__install
   cli --> protocol
+  cli --> mcp
+  mcp --> protocol
   web__client --> protocol
   web__main --> web__ui
   web__main --> web__client
@@ -104,7 +107,7 @@ flowchart TD
   web__ui --> web__layout
   web__terminals --> web__client
   classDef leaf fill:none;
-  class protocol,platform__files,platform__dialer,platform__install,platform__memory,platform__scopes,platform__mounts,platform__containers,daemon__worktrees,daemon__terminals,daemon__state,daemon__prs,daemon__openspec,daemon__sessions,daemon__derivations,daemon__remotes,daemon__server,daemon__main,hub__server,hub__links,hub__config,hub__router,hub__main,cli,web__client,web__terminals,web__layout,web__ui,web__main leaf;
+  class protocol,platform__files,platform__dialer,platform__install,platform__memory,platform__scopes,platform__mounts,platform__containers,daemon__worktrees,daemon__terminals,daemon__state,daemon__prs,daemon__openspec,daemon__sessions,daemon__derivations,daemon__remotes,daemon__server,daemon__main,hub__server,hub__links,hub__config,hub__router,hub__main,cli,mcp,web__client,web__terminals,web__layout,web__ui,web__main leaf;
 ```
 <!-- /likec4:system -->
 

@@ -54,6 +54,7 @@ describe('dist/wtd.mjs', () => {
       'hub',
       'daemon',
       'connect',
+      'mcp',
       'install-local [--systemd]',
       'install-remote <alias> [--node <path>]',
       '--help',
